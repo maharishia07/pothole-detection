@@ -29,7 +29,7 @@ export default function Drive() {
       <Title>Two permissions first</Title>
       <Body>Camera: to take pictures of the road.</Body>
       <Body>Precise location: to record where each pothole is.</Body>
-      <Body quiet>Both are used only while you record.</Body>
+      <Body quiet>Pictures and positions are saved only while you record.</Body>
       <Button
         kind="main"
         title={refused ? 'Open settings' : 'Allow'}
