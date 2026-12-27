@@ -8,7 +8,7 @@ walk=
 finish() {
   [ -z "$walk" ] || kill "$walk" 2> /dev/null || true # left running, it would hold up the CI step
   adb exec-out screencap -p > out/last.png || true
-  adb logcat -d -s ReactNativeJS:V AndroidRuntime:E > out/log.txt || true
+  adb logcat -d -s ReactNativeJS:V AndroidRuntime:E ActivityManager:E > out/log.txt || true
 }
 trap finish EXIT
 ask() { psql "$PSQL_URL" -Atc "$1"; }
@@ -16,7 +16,16 @@ check() { # check "what" "sql that must give t"
   if [ "$(ask "$2")" = t ]; then echo "ok: $1"; else echo "::error::$1"; exit 1; fi
 }
 
+# Android's own home screen can stall on a slow machine and cover the app with a dialog.
+# If our app crashes or hangs, the steps below still fail, and out/log.txt says why.
+adb shell settings put global hide_error_dialogs 1
 adb install -r "$RUNNER_TEMP/app.apk"
+for _ in $(seq 24); do # wait until the start-up work has calmed down
+  load=$(adb shell cat /proc/loadavg | cut -d. -f1)
+  [ "$load" -lt 4 ] && break
+  sleep 5
+done
+echo "load after start: $load"
 
 # A drive north through Adyar at 5 m/s, one position a second
 (for i in $(seq 0 900); do
