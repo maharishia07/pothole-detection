@@ -1,28 +1,44 @@
 # Pothole detection and road complaint management
 
-Camera frame → pothole detection → GPS → automatic complaint → database → authority dashboard.
+A phone films the road. The model finds potholes, each one gets its place and time, and a complaint is created by itself.
+Municipal staff see it live on a map, assign it, and check the repair.
 
-## Status
+## Status, 27 Dec 2026
 
 | Part | State |
 |---|---|
-| Database schema and access rules (`supabase/`) | written, not yet run |
-| API and detection pipeline (`backend/`) | written, not yet run |
-| Model evaluation (`ml/evaluation/measure.py`) | written, not yet run |
-| Authority dashboard (`frontend/`) | not started |
-| Android app (`mobile/`) | not started |
-| Deployment, monitoring, rollback | container and health checks only |
+| Database and access rules (`supabase/`) | works; checked in CI on a real Supabase stack |
+| API and detection (`backend/`) | works; checked in CI with the real model |
+| Dashboard, Road Desk (`frontend/`) | works; checked in CI in a real browser |
+| Phone app, Road Watch (`mobile/`) | written; queue rules checked in CI; emulator run in progress; not yet tried on a real phone or road |
+| Release, rollback, monitoring, backup | written, never run: needs accounts, see `docs/DEPLOYMENT.md` |
+| Payments | left out by decision |
 
-Payments are left out by decision (27 Dec 2026).
+**Before relying on it:** the model finds about half of the potholes in a single picture and raises false alarms on some
+Chennai streets. A person verifies every complaint. Numbers and limits: `docs/ML_DOCUMENTATION.md`.
 
-## Model
+## Run it on one computer
 
-`ml/weights/rfdetr_small_mixed.int8.onnx` comes from the SaalaiKann project: RF-DETR small, Apache-2.0, fine-tuned on
-BharatPotHole and RDD2022 India (CC BY-SA 4.0). Earlier measurements are in `ml/evaluation/reports/mixed`.
+Needs Docker, the Supabase CLI, Python 3.12 and Node 24.
 
-**Known weakness:** it flagged 7 of 32 clean Chennai streets at confidence 0.50, so complaints start as *pending* and a
-person verifies them. YOLOv8 and YOLO11 ONNX files also work: set `MODEL_PATH`. Ultralytics YOLO is AGPL-3.0.
+```bash
+supabase start                      # prints the addresses and keys
+cp .env.example .env                # fill them in
+cd backend && pip install -r requirements.txt && uvicorn app.main:app --port 8000
+cd frontend && npm ci && npx vite   # http://localhost:5173
+```
+
+Add a user in Supabase Studio (Authentication → Users), then make them an administrator in its SQL editor:
+`update public.users set role = 'super_admin' where email = '...';`
+
+The phone app is described at the end of `docs/DEPLOYMENT.md`.
+
+## Documentation
+
+[Architecture and security](docs/ARCHITECTURE.md) · [API](docs/API_DOCUMENTATION.md) · [Database](docs/DATABASE_SCHEMA.md) ·
+[Model](docs/ML_DOCUMENTATION.md) · [Deployment and operations](docs/DEPLOYMENT.md) · [Licences](ml/LICENCES.md)
 
 ## Tests
 
-They run in GitHub Actions (`.github/workflows/ci.yml`), against a real Supabase stack.
+They run in GitHub Actions on every push: rules, API, model, dashboard, phone queue, the whole flow in a browser, the
+container and a secret scan (`ci.yml`), and the app on an Android emulator (`android.yml`).

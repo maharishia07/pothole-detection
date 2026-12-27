@@ -91,7 +91,7 @@ gcloud scheduler jobs create http upkeep --location $R --schedule "7 * * * *" --
   --oauth-service-account-email road-api@$P.iam.gserviceaccount.com
 ```
 
-**7. The first super admin.** Sign up in the dashboard, then in the Supabase SQL editor:
+**7. The first super admin.** Supabase → Authentication → Users → Add user, then in the SQL editor:
 `update public.users set role = 'super_admin' where email = 'you@example.com';`
 
 ## Releasing
