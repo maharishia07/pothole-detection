@@ -1,0 +1,96 @@
+# Every push: lint and rules, the API against a real Supabase stack, the real model on road photos,
+# the container, and a secret scan. The jobs are independent, so they run side by side.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  logic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements*.txt }
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest tests/test_logic.py
+      - run: pip-audit -r requirements.txt
+
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements*.txt }
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - run: pip install -r backend/requirements-dev.txt
+      - name: Start Supabase and apply the migrations
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,postgres-meta
+      - name: Point the API at it
+        run: |
+          supabase status -o env > /tmp/stack.env
+          set -a; . /tmp/stack.env; set +a
+          {
+            echo "DATABASE_URL=${DB_URL/postgresql:/postgresql+psycopg:}"
+            echo "SUPABASE_URL=$API_URL"
+            echo "SUPABASE_PUBLISHABLE_KEY=${PUBLISHABLE_KEY:-$ANON_KEY}"
+            echo "SUPABASE_SECRET_KEY=${SERVICE_ROLE_KEY:-$SECRET_KEY}"
+            echo "SUPABASE_JWT_SECRET=$JWT_SECRET"
+            echo "GEOCODER_ENABLED=false"
+            echo "RATE_AUTH_PER_MIN=100000"
+            echo "RATE_FRAMES_PER_MIN=100000"
+            echo "RATE_READ_PER_MIN=100000"
+            echo "RATE_WRITE_PER_MIN=100000"
+          } >> "$GITHUB_ENV"
+      - run: supabase db lint --level warning --fail-on error
+      - run: pytest tests/test_api.py
+        working-directory: backend
+
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements*.txt }
+      - uses: actions/cache@v4
+        with: { path: ml/evaluation/eval_data, key: rdd2022-india-25-25-${{ hashFiles('ml/evaluation/fetch_eval_set.py') }} }
+      - run: pip install -r backend/requirements-dev.txt
+      - run: test -f ml/evaluation/eval_data/manifest.json || python ml/evaluation/fetch_eval_set.py --out-dir ml/evaluation/eval_data --country India --potholes 25 --clean 25
+      - run: pytest tests/test_model.py -rs
+        working-directory: backend
+      - run: python ml/evaluation/measure.py --data ml/evaluation/eval_data --out results/india && cat results/india.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: model-results, path: results }
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f backend/Dockerfile --build-arg RELEASE=${{ github.sha }} -t api .
+      - name: It starts, loads the model, and says it is not ready without a database
+        run: |
+          docker run -d --name api -p 8000:8000 api
+          for i in $(seq 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -s localhost:8000/ready | tee ready.json
+          grep -q '"model":true' ready.json && grep -q '"database":false' ready.json
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 git /repo --redact --no-banner

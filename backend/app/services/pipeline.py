@@ -1,0 +1,246 @@
+"""One camera frame in; at most one new or updated complaint per pothole out."""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import Connection
+
+from app.complaints.matching import Candidate, choose_match, hash_similarity
+from app.complaints.severity import SeverityConfig, estimate_severity
+from app.core import db
+from app.core.config import Settings, get_settings
+from app.core.security import User
+from app.ml.detector import Detection, Detector
+from app.ml.tracking import Track, update_tracks
+from app.services import images
+from app.services.events import add_history, notify
+from app.services.storage import get_storage
+
+DEDUPE_LOCK = 727402
+
+
+@dataclass(frozen=True)
+class Frame:
+    client_frame_id: UUID
+    captured_at: datetime
+    latitude: float
+    longitude: float
+    gps_accuracy: float
+    gps_fixed_at: datetime  # when the phone measured this position
+    data: bytes
+
+
+def check_times(frame: Frame, settings: Settings) -> None:
+    now = datetime.now(UTC)
+    if frame.captured_at > now + timedelta(seconds=settings.max_clock_skew_s):
+        raise HTTPException(422, "captured_at is in the future. Check the phone's clock.")
+    if frame.captured_at < now - timedelta(days=settings.max_frame_age_days):
+        raise HTTPException(422, f"The frame is older than {settings.max_frame_age_days} days.")
+
+
+def location_problem(frame: Frame, settings: Settings) -> str | None:
+    if frame.gps_accuracy > settings.max_gps_accuracy_m:
+        return f"GPS is only accurate to {frame.gps_accuracy:.0f} m; {settings.max_gps_accuracy_m:.0f} m is needed."
+    age = abs((frame.captured_at - frame.gps_fixed_at).total_seconds())
+    if age > settings.max_gps_age_s:
+        return f"The GPS position was taken {age:.0f} s away from the picture."
+    if frame.latitude == 0 and frame.longitude == 0:
+        return "The phone has no GPS position."
+    return None
+
+
+def process_frame(user: User, session_id: UUID, frame: Frame, detector: Detector) -> tuple[dict, list[str]]:
+    """(answer for the phone, ids of complaints that need an address)."""
+    settings = get_settings()
+    check_times(frame, settings)
+    with db.transaction() as conn:
+        session = load_session(conn, user, session_id, frame)
+        if earlier := earlier_answer(conn, session_id, frame.client_frame_id):
+            return earlier, []
+
+    image = images.open_image(frame.data)
+    frame_hash = images.difference_hash(image)
+    # A parked camera sends the same picture again and again. Skip it, unless a pothole is still
+    # waiting for its confirming frame.
+    waiting = any(t["complaint_id"] is None for t in session["tracker_state"])
+    if session["last_frame_hash"] and not waiting:
+        limit = 1 - settings.duplicate_frame_bits / 64
+        if hash_similarity(session["last_frame_hash"], frame_hash) >= limit:
+            return answer("duplicate_frame", "Same picture as the last one.", []), []
+
+    found = detector.detect(image)
+    problem = location_problem(frame, settings)
+    if found and not problem:
+        # Before the transaction, so no database lock waits on the network.
+        path = f"detections/{session_id}/{frame.client_frame_id}"
+        get_storage().save(f"{path}.jpg", images.to_jpeg(image))
+        get_storage().save(f"{path}-boxes.jpg", images.to_jpeg(images.annotate(image, found)))
+
+    with db.transaction() as conn:
+        # Locks the session: two frames of one phone are applied one after the other.
+        session = load_session(conn, user, session_id, frame, lock=True)
+        if earlier := earlier_answer(conn, session_id, frame.client_frame_id):
+            return earlier, []
+        reports: list[dict] = []
+        if problem and found:
+            result = answer("location_rejected", problem, found)
+        elif not found:
+            result = answer("no_pothole", problem, [])
+        else:
+            reports = record(conn, session, frame, image, found, detector.version, settings)
+            result = answer("reported" if reports else "candidate", None, found, reports)
+        db.run(conn, "update monitoring_sessions set frames_processed = frames_processed + 1, last_frame_hash = :hash where id = :id",
+               id=session_id, hash=frame_hash)
+        db.run(conn, "insert into processed_frames (session_id, client_frame_id, result) values (:s, :f, cast(:r as jsonb))",
+               s=session_id, f=frame.client_frame_id, r=db.to_json(result))
+    return result, [r["complaint_id"] for r in reports if r["needs_address"]]
+
+
+def answer(status: str, message: str | None, found: list[Detection], reports: list[dict] | None = None) -> dict:
+    return {
+        "status": status,
+        "message": message,
+        "detections": [{"box": list(d.box), "confidence": d.confidence, "label": d.label} for d in found],
+        "reports": [{k: r[k] for k in ("complaint_id", "complaint_number", "severity", "is_new")} for r in reports or []],
+    }
+
+
+def earlier_answer(conn: Connection, session_id: UUID, frame_id: UUID) -> dict | None:
+    return db.scalar(conn, "select result from processed_frames where session_id = :s and client_frame_id = :f",
+                     s=session_id, f=frame_id)
+
+
+def load_session(conn: Connection, user: User, session_id: UUID, frame: Frame, lock: bool = False) -> dict:
+    session = db.row(conn, f"""select id, source_type, started_at, ended_at, tracker_state, last_frame_hash
+        from monitoring_sessions where id = :id and user_id = :user {'for update' if lock else ''}""",
+                     id=session_id, user=user.id)
+    if session is None:
+        raise HTTPException(404, "Monitoring session not found.")
+    # Frames queued offline may arrive after the session ended, but must have been taken during it.
+    margin = timedelta(seconds=get_settings().max_clock_skew_s)
+    if frame.captured_at < session["started_at"] - margin or (
+            session["ended_at"] and frame.captured_at > session["ended_at"] + margin):
+        raise HTTPException(409, "The frame was not captured during this session.")
+    return session
+
+
+def record(conn: Connection, session: dict, frame: Frame, image, found: list[Detection],
+           model_version: str, s: Settings) -> list[dict]:
+    tracks, matched = update_tracks(
+        [Track.from_dict(t) for t in session["tracker_state"]], [(d.box, d.confidence) for d in found],
+        frame.captured_at.timestamp(), frame.latitude, frame.longitude, max_gap_s=s.track_max_gap_s,
+        max_move_m=s.track_max_move_m, min_iou=s.track_min_iou, max_centre_distance=s.track_max_centre_distance)
+
+    reports = []
+    for index, (detection, track) in enumerate(zip(found, matched, strict=True)):
+        db.run(conn, """insert into detections (session_id, client_frame_id, box_index, track_id, complaint_id, model_version,
+                 confidence, bounding_box, latitude, longitude, gps_accuracy, gps_fixed_at, image_url, image_hash, detected_at)
+               values (:session_id, :frame_id, :box_index, :track_id, :complaint_id, :model_version, :confidence,
+                 cast(:box as jsonb), :latitude, :longitude, :gps_accuracy, :gps_fixed_at, :image_url, :image_hash, :detected_at)""",
+               session_id=session["id"], frame_id=frame.client_frame_id, box_index=index, track_id=track.id,
+               complaint_id=track.complaint_id, model_version=model_version, confidence=detection.confidence,
+               box=db.to_json(detection.box), latitude=frame.latitude, longitude=frame.longitude,
+               gps_accuracy=frame.gps_accuracy, gps_fixed_at=frame.gps_fixed_at,
+               image_url=f"detections/{session['id']}/{frame.client_frame_id}.jpg",
+               image_hash=images.difference_hash(images.crop(image, detection.box)), detected_at=frame.captured_at)
+        if track.complaint_id:
+            # Already reported from this drive past: keep the evidence, do not count it again.
+            db.run(conn, "update complaints set last_detected_at = greatest(last_detected_at, :at) where id = :id",
+                   id=track.complaint_id, at=frame.captured_at)
+        elif track.hits >= s.confirm_hits:
+            report = report_track(conn, session, track, s)
+            track.complaint_id = str(report["complaint_id"])
+            reports.append(report)
+
+    db.run(conn, "update monitoring_sessions set tracker_state = cast(:t as jsonb) where id = :id",
+           id=session["id"], t=db.to_json([t.to_dict() for t in tracks]))
+    return reports
+
+
+def report_track(conn: Connection, session: dict, track: Track, s: Settings) -> dict:
+    """Turn a confirmed track into a new complaint, or add it to the one it matches."""
+    best = db.row(conn, "select * from detections where track_id = :id order by confidence desc, gps_accuracy limit 1", id=track.id)
+    severity = estimate_severity(tuple(best["bounding_box"]), best["confidence"], SeverityConfig(
+        s.severity_medium_score, s.severity_high_score, s.severity_full_area, s.severity_full_width))
+
+    # Two phones passing at the same moment must not both decide "this is new".
+    db.run(conn, "select pg_advisory_xact_lock(:key)", key=DEDUPE_LOCK)
+    exclude = {str(r["complaint_id"]) for r in db.rows(conn, """select distinct complaint_id from detections
+        where track_id = any(cast(:ids as uuid[])) and complaint_id is not null""", ids=track.seen_with)}
+    candidates = [Candidate(str(r["id"]), r["distance"], r["gps_accuracy"], r["status"], r["resolved_at"], r["image_hash"])
+                  for r in db.rows(conn, """
+        select id, st_distance(geog, p.point) as distance, gps_accuracy, status, resolved_at, image_hash
+        from complaints, (select st_setsrid(st_makepoint(:lng, :lat), 4326)::geography as point) p
+        where st_dwithin(geog, p.point, :radius) order by distance limit 50""",
+                                   lat=best["latitude"], lng=best["longitude"], radius=s.duplicate_search_radius_m)]
+    match = choose_match(candidates, gps_accuracy=best["gps_accuracy"], detected_at=best["detected_at"],
+                         image_hash=best["image_hash"], exclude=exclude, sure_radius_m=s.duplicate_sure_radius_m,
+                         search_radius_m=s.duplicate_search_radius_m, min_similarity=s.duplicate_image_similarity)
+
+    if match:
+        complaint, needs_address = add_to_complaint(conn, match.complaint_id, best, severity, match.reopen, match.reason)
+    else:
+        complaint, needs_address = create_complaint(conn, session, best, severity), True
+    db.run(conn, "update detections set complaint_id = :c where track_id = :t", c=complaint["id"], t=track.id)
+    return {"complaint_id": str(complaint["id"]), "complaint_number": complaint["complaint_number"],
+            "severity": complaint["severity"], "is_new": match is None, "needs_address": needs_address}
+
+
+def create_complaint(conn: Connection, session: dict, best: dict, severity) -> dict:
+    complaint = db.row(conn, """
+        insert into complaints (latitude, longitude, gps_accuracy, severity, severity_score, severity_reasons, confidence,
+          image_url, annotated_image_url, image_hash, source_type, first_detected_at, last_detected_at)
+        values (:latitude, :longitude, :gps_accuracy, :severity, :score, cast(:reasons as jsonb), :confidence,
+          :image_url, :annotated, :image_hash, :source_type, :at, :at)
+        returning id, complaint_number, severity""",
+                       latitude=best["latitude"], longitude=best["longitude"], gps_accuracy=best["gps_accuracy"],
+                       severity=severity.level, score=severity.score, reasons=db.to_json(severity.reasons),
+                       confidence=best["confidence"], image_url=best["image_url"], annotated=boxes_path(best["image_url"]),
+                       image_hash=best["image_hash"], source_type=session["source_type"], at=best["detected_at"])
+    add_history(conn, complaint["id"], "status", new="pending", remarks="Created automatically from a confirmed detection.")
+    high = severity.level == "high"
+    notify(conn, complaint["id"], "high_severity" if high else "new_complaint",
+           f"{complaint['complaint_number']}: new {severity.level}-severity pothole.")
+    return complaint
+
+
+def add_to_complaint(conn: Connection, complaint_id: str, best: dict, severity, reopen: bool, reason: str) -> tuple[dict, bool]:
+    old = db.row(conn, "select * from complaints where id = :id for update", id=complaint_id)
+    # Worse than before raises the estimate. An official's correction is never overwritten.
+    worse = old["severity_source"] == "estimated" and severity.score > old["severity_score"]
+    # After a reopening the old photo shows the road before its repair, so the new one takes over.
+    new_photo = reopen or best["confidence"] > old["confidence"]
+    better_fix = best["gps_accuracy"] < old["gps_accuracy"]
+    source = best if new_photo else old
+    place = best if better_fix else old
+    complaint = db.row(conn, """
+        update complaints set detection_count = detection_count + 1,
+          first_detected_at = least(first_detected_at, :at), last_detected_at = greatest(last_detected_at, :at),
+          severity = :severity, severity_score = :score, severity_reasons = cast(:reasons as jsonb),
+          confidence = :confidence, image_url = :image_url, annotated_image_url = :annotated, image_hash = :image_hash,
+          latitude = :latitude, longitude = :longitude, gps_accuracy = :gps_accuracy,
+          geocode_status = case when :moved then 'pending' else geocode_status end,
+          status = case when :reopen then 'reopened' else status end,
+          resolved_at = case when :reopen then null else resolved_at end,
+          reopen_count = reopen_count + case when :reopen then 1 else 0 end
+        where id = :id returning id, complaint_number, severity, assigned_department_id""",
+                       id=complaint_id, at=best["detected_at"], reopen=reopen, moved=better_fix,
+                       severity=severity.level if worse else old["severity"],
+                       score=severity.score if worse else old["severity_score"],
+                       reasons=db.to_json(severity.reasons if worse else old["severity_reasons"]),
+                       confidence=source["confidence"], image_url=source["image_url"],
+                       annotated=boxes_path(best["image_url"]) if new_photo else old["annotated_image_url"],
+                       image_hash=source["image_hash"], latitude=place["latitude"], longitude=place["longitude"],
+                       gps_accuracy=place["gps_accuracy"])
+    if reopen:
+        add_history(conn, complaint_id, "status", previous="resolved", new="reopened",
+                    remarks=f"Detected again after the repair: {reason}.")
+        notify(conn, complaint_id, "reopened", f"{complaint['complaint_number']}: pothole seen again after its repair.",
+               department_id=complaint["assigned_department_id"])
+    return complaint, better_fix
+
+
+def boxes_path(image_url: str) -> str:
+    return image_url.removesuffix(".jpg") + "-boxes.jpg"
