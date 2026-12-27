@@ -1,0 +1,7 @@
+appId: app.roadwatch.mobile
+---
+- extendedWaitUntil: { visible: "To send: 0", timeout: 90000 }
+- tapOn: "My reports"
+- extendedWaitUntil: { visible: "Everything has been sent.", timeout: 20000 }
+- extendedWaitUntil: { visible: ".*in a vehicle", timeout: 20000 }
+- takeScreenshot: out/7-reports

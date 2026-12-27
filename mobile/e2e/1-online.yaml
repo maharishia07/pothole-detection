@@ -1,0 +1,31 @@
+appId: app.roadwatch.mobile
+---
+- launchApp:
+    clearState: true
+    permissions: { all: deny }
+- extendedWaitUntil: { visible: "Road Watch", timeout: 60000 }
+- takeScreenshot: out/1-sign-in
+- tapOn: "Create an account"
+- tapOn: "Name"
+- inputText: "Test Driver"
+- hideKeyboard
+- tapOn: "E-mail"
+- inputText: ${EMAIL}
+- hideKeyboard
+- tapOn: "Password"
+- inputText: "correct-horse-battery"
+- hideKeyboard
+- tapOn: "Create account"
+- extendedWaitUntil: { visible: "Two permissions first", timeout: 30000 }
+- takeScreenshot: out/2-permissions
+- tapOn: "Allow"
+- tapOn: "While using the app"
+- tapOn: "While using the app"
+- extendedWaitUntil: { visible: "Start recording", timeout: 20000 }
+- takeScreenshot: out/3-ready
+- tapOn: "Start recording"
+- extendedWaitUntil: { visible: "Recording.*", timeout: 40000 }
+- extendedWaitUntil: { visible: "Pictures: ([5-9]|\\d\\d+)", timeout: 60000 }
+- takeScreenshot: out/4-recording
+- tapOn: "Stop"
+- extendedWaitUntil: { visible: "To send: 0", timeout: 60000 }

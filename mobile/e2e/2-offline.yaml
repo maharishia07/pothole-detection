@@ -1,0 +1,13 @@
+appId: app.roadwatch.mobile
+---
+- tapOn: "In a vehicle"
+- tapOn: "Start recording"
+- extendedWaitUntil: { visible: "Pictures: ([8-9]|\\d\\d+)", timeout: 90000 }
+- takeScreenshot: out/5-offline
+- tapOn: "Stop"
+- assertVisible: ".*safe on this phone.*"
+# Even closing the app loses nothing
+- stopApp
+- launchApp
+- extendedWaitUntil: { visible: "To send: ([5-9]|\\d\\d+)", timeout: 30000 }
+- takeScreenshot: out/6-offline-restarted

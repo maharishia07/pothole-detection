@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- The robot check for the phone app, which shows this page in a web view: /captcha.html?key=<public site key> -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Robot check</title>
+    <style>
+      body {
+        margin: 0;
+        background: #1b2225;
+      }
+    </style>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=show" defer></script>
+    <script src="/captcha.js"></script>
+  </head>
+  <body>
+    <div id="check"></div>
+  </body>
+</html>
