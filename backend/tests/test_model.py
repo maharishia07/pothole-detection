@@ -33,8 +33,10 @@ def test_finds_potholes_and_mostly_ignores_clean_roads(model):
 
 
 def test_threshold_filters_and_boxes_are_inside_the_frame(model):
-    image = photos("potholes")[0]
-    everything = model.detect(image, 0.01)
-    assert everything and len(model.detect(image, 0.99)) <= len(everything)
-    assert all(0 <= v <= 1 for d in everything for v in d.box)
-    assert [d.confidence for d in everything] == sorted((d.confidence for d in everything), reverse=True)
+    found = [(p, d) for p in photos("potholes")[:8] if (d := model.detect(p, 0.1))]
+    assert found, "nothing found in eight pothole photos"
+    for image, everything in found:
+        assert all(0 <= v <= 1 for d in everything for v in d.box)
+        assert [d.confidence for d in everything] == sorted((d.confidence for d in everything), reverse=True)
+        middle = everything[len(everything) // 2].confidence
+        assert model.detect(image, middle + 0.0001) == [d for d in everything if d.confidence > middle + 0.0001]

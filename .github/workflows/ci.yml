@@ -23,7 +23,9 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: pytest tests/test_logic.py
-      - run: pip-audit -r requirements.txt
+      # CVE-2026-137940 needs ImageMath and a crafted TIFF. We never use ImageMath, and images.py opens only
+      # JPEG, PNG and WebP. No fixed Pillow exists yet (27 Dec 2026): remove this once one does.
+      - run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   api:
     runs-on: ubuntu-latest
@@ -53,7 +55,7 @@ jobs:
             echo "RATE_READ_PER_MIN=100000"
             echo "RATE_WRITE_PER_MIN=100000"
           } >> "$GITHUB_ENV"
-      - run: supabase db lint --level warning --fail-on error
+      - run: supabase db lint --schema public,app --level warning --fail-on error
       - run: pytest tests/test_api.py
         working-directory: backend
 
