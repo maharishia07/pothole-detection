@@ -11,7 +11,8 @@ function database(): Db {
   return {
     execAsync: async (sql) => db.exec(sql),
     runAsync: async (sql, params) => db.prepare(sql).run(...params),
-    getAllAsync: async <T>(sql: string, params: (string | number | null)[]) => db.prepare(sql).all(...params) as T[],
+    // Node's rows have no prototype; the phone's are plain objects
+    getAllAsync: async <T>(sql: string, params: (string | number | null)[]) => db.prepare(sql).all(...params).map((row) => ({ ...row })) as T[],
     getFirstAsync: async <T>(sql: string, params: (string | number | null)[]) => (db.prepare(sql).get(...params) as T) ?? null,
   };
 }

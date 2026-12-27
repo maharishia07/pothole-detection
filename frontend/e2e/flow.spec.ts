@@ -58,7 +58,12 @@ test('from a road photo to a verified repair', async ({ page, request }) => {
   const admin = await person(request, 'super_admin');
   const photos = readdirSync(PHOTOS).filter((f) => f.endsWith('.jpg')).sort().map((f) => join(PHOTOS, f));
 
-  page.on('console', (m) => m.type() === 'error' && console.log('browser:', m.text()));
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    console.log('browser:', m.text());
+    errors.push(m.text());
+  });
   await page.goto('/');
   await shot(page, '01-sign-in');
   await page.getByLabel('E-mail').fill(admin.email);
@@ -145,6 +150,7 @@ test('from a road photo to a verified repair', async ({ page, request }) => {
     await shot(page, name!);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} scrolls sideways`).toBeLessThanOrEqual(390);
   }
+  expect(errors.filter((e) => /content security policy/i.test(e)), 'the security headers block something we need').toEqual([]);
 });
 
 test('a monitoring user is kept out of the dashboard', async ({ page, request }) => {

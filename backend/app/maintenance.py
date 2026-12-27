@@ -1,15 +1,28 @@
-"""Daily clean-up: python -m app.maintenance
+"""Hourly upkeep: python -m app.maintenance
 
-Deletes detections never confirmed as a pothole (with their photos), old retry answers and counters.
+Looks up addresses that failed or were cut off. Deletes detections never confirmed as a pothole
+(with their photos), old retry answers and counters.
 Evidence that belongs to a complaint is never touched.
 """
 
 from app.core import db
 from app.core.config import get_settings
 from app.core.observability import log, set_up_logging
+from app.gps.geocode import fill_address
 from app.services.storage import get_storage
 
 KEEP_UNCONFIRMED_DAYS = 7
+
+
+def retry_addresses(limit: int = 100) -> int:
+    with db.transaction() as conn:
+        # After a week the map data simply has no address there. Random order, so a few bad places cannot block the rest.
+        ids = [r["id"] for r in db.rows(conn, """select id from complaints where geocode_status in ('pending', 'failed')
+            and created_at between now() - interval '7 days' and now() - interval '5 minutes' order by random() limit :limit""",
+                                        limit=limit)]
+    for complaint_id in ids:
+        fill_address(complaint_id)
+    return len(ids)
 
 
 def clean_up() -> dict:
@@ -33,4 +46,4 @@ def clean_up() -> dict:
 
 if __name__ == "__main__":
     set_up_logging()
-    log.info("clean-up finished", extra={"fields": clean_up()})
+    log.info("upkeep finished", extra={"fields": {**clean_up(), "addresses": retry_addresses()}})

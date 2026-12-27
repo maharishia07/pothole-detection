@@ -316,6 +316,19 @@ def test_clean_up_keeps_evidence(drive, sql):
     assert sql("select count(*) as n from detections where session_id = :s", s=loose.id)[0]["n"] == 0
 
 
+def test_missing_address_is_looked_up_again(drive, sql, monkeypatch):
+    from app import maintenance
+    from app.gps import geocode
+
+    report = drive.report()
+    sql("update complaints set geocode_status = 'failed', created_at = now() - interval '1 hour' where id = :id returning id",
+        id=report["complaint_id"])
+    monkeypatch.setattr(geocode, "reverse_geocode", lambda **_: ("done", {"address": "Sardar Patel Road, Adyar", "area": "Adyar"}))
+    maintenance.retry_addresses()
+    found = sql("select geocode_status, address, area, city from complaints where id = :id", id=report["complaint_id"])[0]
+    assert dict(found) == {"geocode_status": "done", "address": "Sardar Patel Road, Adyar", "area": "Adyar", "city": None}
+
+
 def test_health_and_request_id(client):
     assert client.get("/ready").json()["ready"]
     answer = client.get("/health", headers={"X-Request-ID": "abcdef-123456"})

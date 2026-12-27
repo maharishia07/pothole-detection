@@ -1,0 +1,81 @@
+# Rollback by hand, a check every half hour, and a nightly database backup. Off until GCP_PROJECT is set.
+# GitHub e-mails the owner when a scheduled run fails. It stops schedules after 60 days without a commit.
+name: operations
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+    - cron: "17 20 * * *"
+  workflow_dispatch:
+    inputs:
+      task:
+        type: choice
+        options: [check, backup, rollback]
+      revision:
+        description: "Rollback: the revision to go back to. Empty means the one before the current."
+        default: ""
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  check:
+    if: vars.GCP_PROJECT != '' && (github.event.schedule == '*/30 * * * *' || inputs.task == 'check')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          curl -sf --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 "$API/ready"
+          curl -sfo /dev/null --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 "$DASHBOARD"
+        env:
+          API: ${{ vars.API_URL }}
+          DASHBOARD: ${{ vars.DASHBOARD_URL }}
+
+  backup:
+    if: vars.GCP_PROJECT != '' && (github.event.schedule == '17 20 * * *' || inputs.task == 'backup')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v2
+      # Straight to a private bucket. Never a GitHub artifact: this repository is public.
+      - run: |
+          set -o pipefail
+          file="gs://$BUCKET/db-$(date -u +%Y%m%d-%H%M).dump"
+          docker run --rm -e URL postgres:17 sh -c 'pg_dump "$URL" -Fc --no-owner --schema public --schema app --schema auth' \
+            | gcloud storage cp - "$file"
+          size=$(gcloud storage objects describe "$file" --format 'value(size)')
+          echo "$size bytes"
+          [ "$size" -gt 10000 ]
+        env:
+          URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          BUCKET: ${{ vars.BACKUP_BUCKET }}
+
+  rollback:
+    if: vars.GCP_PROJECT != '' && inputs.task == 'rollback'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    concurrency: production
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT }}
+          workload_identity_provider: ${{ vars.GCP_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: |
+          now=$(gcloud run services describe api --region "$REGION" --format json | jq -r '[.status.traffic[] | select(.percent > 0)][0].revisionName')
+          # Newest first, so the line after the current one is the release before it.
+          to=${REVISION:-$(gcloud run revisions list --service api --region "$REGION" --sort-by '~metadata.creationTimestamp' --format 'value(metadata.name)' | grep -A1 -x "$now" | tail -1)}
+          [ -n "$to" ] && [ "$to" != "$now" ] || { echo "::error::There is no earlier release."; exit 1; }
+          echo "From $now to $to"
+          gcloud run services update-traffic api --region "$REGION" --to-revisions "$to=100" --quiet
+          curl -sf --retry 5 --retry-delay 3 --retry-all-errors "$API/ready"
+        env:
+          REGION: ${{ vars.GCP_REGION }}
+          REVISION: ${{ inputs.revision }}
+          API: ${{ vars.API_URL }}
