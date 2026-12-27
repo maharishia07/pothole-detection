@@ -58,6 +58,7 @@ test('from a road photo to a verified repair', async ({ page, request }) => {
   const admin = await person(request, 'super_admin');
   const photos = readdirSync(PHOTOS).filter((f) => f.endsWith('.jpg')).sort().map((f) => join(PHOTOS, f));
 
+  page.on('console', (m) => m.type() === 'error' && console.log('browser:', m.text()));
   await page.goto('/');
   await shot(page, '01-sign-in');
   await page.getByLabel('E-mail').fill(admin.email);

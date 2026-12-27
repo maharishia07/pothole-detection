@@ -22,9 +22,15 @@ export function useLive(userId: string): boolean {
       .channel(`desk-${userId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'complaints' }, all)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, all)
+      // Joining the channel is not enough: database changes flow only after this confirmation, seconds later.
+      .on('system', {}, ({ extension, status, message }: { extension: string; status: string; message: string }) => {
+        if (extension !== 'postgres_changes') return;
+        setConnected(status === 'ok');
+        if (status === 'ok') all(); // catch up on what was missed until now
+        else console.error('Live updates failed:', message);
+      })
       .subscribe((state) => {
-        setConnected(state === 'SUBSCRIBED');
-        if (state === 'SUBSCRIBED') all(); // catch up on what was missed while disconnected
+        if (state !== 'SUBSCRIBED') setConnected(false);
       });
     return () => {
       clearTimeout(timer);
