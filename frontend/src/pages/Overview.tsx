@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Empty, Loaded, Photo, SeverityTag, StatusTag } from '../components/ui';
+import RoadMap from '../maps/RoadMap';
 import { api } from '../services/api';
 import { ago, duration, place, statusLabel, timezone } from '../services/format';
-import type { Complaint, Overview as Numbers, Page, Status } from '../types';
+import type { Complaint, MapPoint, Overview as Numbers, Page, Status } from '../types';
 
+const OPEN: Status[] = ['pending', 'verified', 'assigned', 'in_progress', 'reopened'];
 const STAGES: Status[] = ['pending', 'verified', 'assigned', 'in_progress', 'resolved'];
 
 export default function Overview() {
@@ -13,6 +15,11 @@ export default function Overview() {
     queryKey: ['complaints', 'feed'],
     queryFn: () => api<Page<Complaint>>('/api/complaints', { query: { sort: 'newest', limit: 12 } }),
   });
+  const open = useQuery({
+    queryKey: ['complaints', 'map', 'open'],
+    queryFn: () => api<{ items: MapPoint[] }>('/api/complaints/map', { query: { status: OPEN } }),
+  });
+  const go = useNavigate();
   return (
     <div className="mx-auto grid w-full max-w-7xl gap-5 p-4 lg:grid-cols-[1fr_24rem]">
       <div className="grid content-start gap-5">
@@ -41,6 +48,10 @@ export default function Overview() {
             </>
           )}
         </Loaded>
+        <section aria-label="Open complaints" className="panel overflow-hidden">
+          <h2 className="p-4 font-bold">Open complaints</h2>
+          <Loaded query={open}>{(d) => <RoadMap points={d.items} onSelect={(id) => void go(`/complaints/${id}`)} className="h-[26rem]" />}</Loaded>
+        </section>
       </div>
       <section aria-labelledby="feed" className="panel self-start">
         <h2 id="feed" className="border-b border-line p-4 font-bold">

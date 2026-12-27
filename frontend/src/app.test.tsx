@@ -33,6 +33,7 @@ beforeEach(() => {
     '/api/departments': () => ({ json: { items: [{ id: 'd1', department_name: 'Roads', area: null, contact_information: null }] } }),
     '/api/analytics/areas': () => ({ json: { areas: [{ area: 'Adyar', city: 'Chennai' }], roads: [], departments: [] } }),
     '/api/complaints': () => ({ json: { items: [complaint], total: 60 } }),
+    '/api/complaints/map': () => ({ json: { items: [complaint], truncated: false } }),
     '/api/complaints/c1': () => ({ json: detail }),
     '/api/complaints/c1/history': () => ({ json: { items: [] } }),
   };

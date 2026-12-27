@@ -63,7 +63,12 @@ export default function RoadMap({ points, heat, onSelect, className = 'h-full' }
           html: `<div class="pin" style="width:28px;height:28px;background:${color};color:${ink}"><span>${letter}</span></div>`,
         });
         const label = `${p.complaint_number}: ${severityLabel[p.severity]} severity, ${statusLabel[p.status]}`;
-        return L.marker([p.latitude, p.longitude], { icon, title: label, alt: label }).on('click', () => select.current?.(p.id));
+        return (
+          L.marker([p.latitude, p.longitude], { icon, title: label })
+            // Without this a screen reader hears only the letter on the pin.
+            .on('add', (e) => (e.target as L.Marker).getElement()?.setAttribute('aria-label', label))
+            .on('click', () => select.current?.(p.id))
+        );
       }),
     );
     // Move the view once. Later live updates must not pull the map away from where someone is looking.
