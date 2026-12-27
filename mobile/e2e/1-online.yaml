@@ -27,5 +27,7 @@ appId: app.roadwatch.mobile
 - extendedWaitUntil: { visible: "Recording.*", timeout: 40000 }
 - extendedWaitUntil: { visible: "Pictures: ([5-9]|\\d\\d+)", timeout: 60000 }
 - takeScreenshot: out/4-recording
+- extendedWaitUntil: { visible: "(Reported|Already known): PTH-.*", timeout: 120000 }
+- takeScreenshot: out/4-reported
 - tapOn: "Stop"
 - extendedWaitUntil: { visible: "To send: 0", timeout: 60000 }

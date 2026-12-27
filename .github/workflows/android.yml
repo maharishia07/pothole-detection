@@ -30,13 +30,20 @@ jobs:
         id: built
         with:
           path: ${{ runner.temp }}/app.apk
-          key: apk-x86_64-${{ hashFiles('mobile/src/**', 'mobile/assets/**', 'mobile/app.json', 'mobile/app.config.js', 'mobile/package-lock.json', '.github/actions/supabase/action.yml') }}
+          key: apk-x86_64-${{ hashFiles('mobile/src/**', '!mobile/src/**/*.test.ts', 'mobile/assets/**', 'mobile/app.json', 'mobile/app.config.js', 'mobile/package-lock.json', '.github/actions/supabase/action.yml') }}
       - uses: ./.github/actions/supabase
         with:
           alongside: |
             (cd mobile && npm ci) &
             pip install -q -r backend/requirements-dev.txt
             wait $!
+            sudo apt-get install -yq ffmpeg > /dev/null
+      - uses: actions/cache@v4
+        with:
+          path: ml/evaluation/eval_data
+          key: rdd2022-india-25-25-${{ hashFiles('ml/evaluation/fetch_eval_set.py') }}
+      - run: test -f ml/evaluation/eval_data/manifest.json || python ml/evaluation/fetch_eval_set.py --out-dir ml/evaluation/eval_data --country India --potholes 25 --clean 25
+      - run: bash mobile/e2e/road-video.sh ml/evaluation/eval_data/potholes "$RUNNER_TEMP/road.mp4"
       - name: Build the app for the emulator (10.0.2.2 is this machine)
         if: steps.built.outputs.cache-hit != 'true'
         working-directory: mobile
@@ -68,7 +75,7 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back virtualscene
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back videofile:${{ runner.temp }}/road.mp4
           script: bash mobile/e2e/run.sh
       - if: failure()
         run: tail -60 /tmp/api.log
