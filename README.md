@@ -10,7 +10,7 @@ Municipal staff see it live on a map, assign it, and check the repair.
 | Database and access rules (`supabase/`) | works; checked in CI on a real Supabase stack |
 | API and detection (`backend/`) | works; checked in CI with the real model |
 | Dashboard, Road Desk (`frontend/`) | works; checked in CI in a real browser |
-| Phone app, Road Watch (`mobile/`) | written; queue rules checked in CI; emulator run in progress; not yet tried on a real phone or road |
+| Phone app, Road Watch (`mobile/`) | works on an Android emulator whose camera plays road photos, online and offline; not yet tried on a real phone or road |
 | Release, rollback, monitoring, backup | written, never run: needs accounts, see `docs/DEPLOYMENT.md` |
 | Payments | left out by decision |
 

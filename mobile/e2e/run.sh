@@ -8,6 +8,7 @@ walk=
 finish() {
   [ -z "$walk" ] || kill "$walk" 2> /dev/null || true # left running, it would hold up the CI step
   adb exec-out screencap -p > out/last.png || true
+  find "$HOME/.maestro/tests" . -name "[1-7]-*.png" -exec cp -n {} out/ \; 2> /dev/null || true
   adb logcat -d -s ReactNativeJS:V AndroidRuntime:E ActivityManager:E > out/log.txt || true
 }
 trap finish EXIT
