@@ -25,6 +25,12 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements*.txt }
       - uses: gradle/actions/setup-gradle@v4
+      # The same source gives the same app, so a change to the walk-through alone does not compile it again
+      - uses: actions/cache/restore@v4
+        id: built
+        with:
+          path: ${{ runner.temp }}/app.apk
+          key: apk-x86_64-${{ hashFiles('mobile/src/**', 'mobile/assets/**', 'mobile/app.json', 'mobile/app.config.js', 'mobile/package-lock.json', '.github/actions/supabase/action.yml') }}
       - uses: ./.github/actions/supabase
         with:
           alongside: |
@@ -32,6 +38,7 @@ jobs:
             pip install -q -r backend/requirements-dev.txt
             wait $!
       - name: Build the app for the emulator (10.0.2.2 is this machine)
+        if: steps.built.outputs.cache-hit != 'true'
         working-directory: mobile
         run: |
           export EXPO_PUBLIC_API_URL=http://10.0.2.2:8000 EXPO_PUBLIC_SUPABASE_URL=http://10.0.2.2:54321
@@ -39,6 +46,12 @@ jobs:
           npx expo prebuild --platform android --no-install
           cd android && ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --console=plain -q
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/app.apk" && ls -lh "$RUNNER_TEMP/app.apk"
+      # Saved now, so that a failure further down does not throw the build away
+      - uses: actions/cache/save@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/app.apk
+          key: ${{ steps.built.outputs.cache-primary-key }}
       - name: Start the API
         working-directory: backend
         run: |
