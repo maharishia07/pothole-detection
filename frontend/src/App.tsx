@@ -1,0 +1,73 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Link, Route, Routes } from 'react-router';
+import { Empty, Loaded } from './components/ui';
+import Shell from './layouts/Shell';
+import Login from './pages/Login';
+import { api, supabase } from './services/api';
+import type { Me } from './types';
+
+const Overview = lazy(() => import('./pages/Overview'));
+const MapPage = lazy(() => import('./pages/MapPage'));
+const Complaints = lazy(() => import('./pages/Complaints'));
+const ComplaintPage = lazy(() => import('./pages/ComplaintPage'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Admin = lazy(() => import('./pages/Admin'));
+
+export default function App() {
+  const client = useQueryClient();
+  const [userId, setUserId] = useState<string | null | undefined>(undefined); // undefined = not known yet
+
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setUserId(session?.user.id ?? null));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  // The next person on this computer must not see the last one's data.
+  useEffect(() => {
+    if (userId === null) client.clear();
+  }, [client, userId]);
+
+  if (userId === undefined) return <Empty>Loading…</Empty>;
+  if (userId === null) return <Login />;
+  return <SignedIn userId={userId} />;
+}
+
+function SignedIn({ userId }: { userId: string }) {
+  const me = useQuery({ queryKey: ['me', userId], queryFn: () => api<Me>('/api/auth/me'), staleTime: 60_000 });
+  return (
+    <Loaded query={me}>
+      {(user) =>
+        user.role === 'monitoring_user' ? (
+          <main className="mx-auto max-w-md p-8">
+            <h1 className="text-xl font-bold">This dashboard is for authority staff</h1>
+            <p className="my-3 text-sm">Your account can report potholes from the phone app. If you work for the municipality, ask your administrator for access.</p>
+            <button className="btn" onClick={() => void supabase.auth.signOut()}>
+              Sign out
+            </button>
+          </main>
+        ) : (
+          <Suspense fallback={<Empty>Loading…</Empty>}>
+            <Routes>
+              <Route element={<Shell me={user} />}>
+                <Route index element={<Overview />} />
+                <Route path="map" element={<MapPage />} />
+                <Route path="complaints" element={<Complaints />} />
+                <Route path="complaints/:id" element={<ComplaintPage me={user} />} />
+                <Route path="analytics" element={<Analytics />} />
+                {user.role === 'super_admin' && <Route path="admin" element={<Admin me={user} />} />}
+                <Route
+                  path="*"
+                  element={
+                    <Empty>
+                      This page does not exist. <Link to="/">Go to the overview</Link>
+                    </Empty>
+                  }
+                />
+              </Route>
+            </Routes>
+          </Suspense>
+        )
+      }
+    </Loaded>
+  );
+}

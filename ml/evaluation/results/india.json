@@ -1,0 +1,30 @@
+{
+  "measured_at": "2026-12-27T09:37:39+00:00",
+  "model": "rfdetr_small_mixed.int8",
+  "provider": "CPUExecutionProvider",
+  "dataset": "dronefreak/RDD2022",
+  "images": 50,
+  "potholes_labelled": 37,
+  "confidence_threshold": 0.5,
+  "precision": 0.7826,
+  "recall": 0.4865,
+  "f1": 0.6,
+  "map50": 0.5469,
+  "map50_95": 0.2702,
+  "boxes": {
+    "true_positive": 18,
+    "false_positive": 5,
+    "false_negative": 19
+  },
+  "images_confusion": {
+    "pothole_found": 18,
+    "pothole_missed": 7,
+    "clean_flagged": 0,
+    "clean_ignored": 25
+  },
+  "inference_ms": {
+    "mean": 122.1,
+    "median": 120.9
+  },
+  "fps": 8.19
+}

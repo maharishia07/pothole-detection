@@ -1,0 +1,65 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Public Sans Variable', system-ui, sans-serif;
+  --color-asphalt: #232b2f;
+  --color-ink: #1b2225;
+  --color-quiet: #566167;
+  --color-concrete: #eef0ee;
+  --color-line: #d3d8d5;
+  --color-lane: #f2b705;
+  --color-action: #0b5c73;
+  --color-high: #b3261e;
+  --color-medium: #c2570c;
+  --color-low: #8a6d00;
+  --color-done: #24704a;
+}
+
+body {
+  @apply bg-concrete text-ink font-sans antialiased;
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 3px solid var(--color-action);
+  outline-offset: 2px;
+}
+.btn {
+  @apply inline-flex cursor-pointer items-center justify-center rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold hover:border-quiet disabled:cursor-not-allowed disabled:opacity-50;
+}
+.btn-main {
+  @apply border-action bg-action text-white hover:border-ink;
+}
+.field {
+  @apply w-full rounded-md border border-quiet/50 bg-white px-3 py-2 text-sm;
+}
+.panel {
+  @apply rounded-lg border border-line bg-white;
+}
+.pin {
+  display: grid;
+  place-items: center;
+  border-radius: 50% 50% 50% 0;
+  rotate: -45deg;
+  border: 2px solid #fff;
+  color: #fff;
+  font: 700 12px/1 var(--font-sans);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+}
+.pin span {
+  rotate: 45deg;
+}
+.cluster {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-asphalt);
+  color: #fff;
+  border: 3px solid var(--color-lane);
+  font: 700 13px/1 var(--font-sans);
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

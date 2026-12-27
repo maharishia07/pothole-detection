@@ -1,0 +1,135 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { Toasts } from './components/ui';
+import ComplaintPage from './pages/ComplaintPage';
+import Complaints from './pages/Complaints';
+import Overview from './pages/Overview';
+import { supabase } from './services/api';
+import { ago, dayEnd, dayStart, markerStyle, place } from './services/format';
+import type { Complaint, ComplaintDetail, Me } from './types';
+
+vi.mock('./maps/RoadMap', () => ({ default: () => <div>map</div> }));
+
+const complaint: Complaint = {
+  id: 'c1', complaint_number: 'PTH-2026-000001', latitude: 13, longitude: 80, severity: 'high', status: 'pending', gps_accuracy: 5,
+  address: null, road_name: null, landmark: null, area: null, city: null, geocode_status: 'failed', severity_reasons: ['Covers 9%'],
+  severity_source: 'estimated', confidence: 0.81, image_url: 'http://x/a.jpg', annotated_image_url: 'http://x/b.jpg', source_type: 'vehicle',
+  assigned_department_id: null, department_name: null, detection_count: 2, reopen_count: 0, first_detected_at: '2026-12-27T05:00:00Z',
+  last_detected_at: '2026-12-27T05:00:00Z', created_at: '2026-12-27T05:00:00Z', updated_at: '2026-12-27T05:00:01.123456Z',
+  resolution_image_url: null, resolved_at: null,
+};
+const detail: ComplaintDetail = { ...complaint, allowed_statuses: ['verified', 'rejected', 'assigned'], detections: [], verifications: [] };
+const authority: Me = { id: 'u', name: 'A', email: null, role: 'municipal_authority', department_id: null };
+
+let answers: Record<string, (request: { url: URL; method: string; body: unknown }) => { status?: number; json: unknown }>;
+let calls: { url: URL; method: string; body: unknown }[];
+
+beforeEach(() => {
+  calls = [];
+  answers = {
+    '/api/departments': () => ({ json: { items: [{ id: 'd1', department_name: 'Roads', area: null, contact_information: null }] } }),
+    '/api/analytics/areas': () => ({ json: { areas: [{ area: 'Adyar', city: 'Chennai' }], roads: [], departments: [] } }),
+    '/api/complaints': () => ({ json: { items: [complaint], total: 60 } }),
+    '/api/complaints/c1': () => ({ json: detail }),
+    '/api/complaints/c1/history': () => ({ json: { items: [] } }),
+  };
+  vi.spyOn(supabase.auth, 'getSession').mockResolvedValue({ data: { session: { access_token: 'token' } }, error: null } as never);
+  vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
+    const request = { url: input, method: init.method ?? 'GET', body: init.body ? JSON.parse(String(init.body)) : undefined };
+    calls.push(request);
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer token');
+    const { status = 200, json } = answers[input.pathname]!(request);
+    return new Response(JSON.stringify(json), { status });
+  });
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true; };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false; };
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function show(page: React.ReactNode, at = '/') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[at]}>
+        <Toasts>{page}</Toasts>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return client;
+}
+const lastList = () => calls.filter((c) => c.url.pathname === '/api/complaints').at(-1)!.url.searchParams;
+
+test('filters come from the address and reach the server', async () => {
+  show(<Complaints />, '/?severity=high&page=2&from=2026-12-01');
+  await screen.findByText('PTH-2026-000001');
+  expect([lastList().get('severity'), lastList().get('offset')]).toEqual(['high', '25']);
+  expect(new Date(lastList().get('from_date')!).getTime()).toBe(new Date('2026-12-01T00:00:00').getTime());
+
+  await userEvent.selectOptions(screen.getByLabelText('Status'), 'resolved');
+  await waitFor(() => expect(lastList().get('status')).toBe('resolved'));
+  expect(lastList().get('offset')).toBe('0'); // a new filter starts at page one
+  await userEvent.type(screen.getByLabelText('Complaint ID'), 'pth-9');
+  await waitFor(() => expect(lastList().get('search')).toBe('pth-9'));
+  await userEvent.click(screen.getByText('Clear filters'));
+  await waitFor(() => expect(lastList().get('status')).toBeNull());
+});
+
+test('a status change asks first, then sends the version that was on screen', async () => {
+  answers['/api/complaints/c1'] = ({ method }) => ({ json: method === 'PATCH' ? { ...detail, status: 'verified', allowed_statuses: [] } : detail });
+  show(<ComplaintDetailRoute />, '/c1');
+  await userEvent.click(await screen.findByRole('button', { name: 'Verified' }));
+  expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
+  await userEvent.click(screen.getByRole('button', { name: 'Change to Verified' }));
+  await screen.findByText('Saved.');
+  expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ status: 'verified', expected_updated_at: complaint.updated_at });
+});
+
+test('assigning needs a department, and a conflict is explained', async () => {
+  answers['/api/complaints/c1'] = ({ method }) => (method === 'PATCH' ? { status: 409, json: { detail: 'Someone else changed this.' } } : { json: detail });
+  show(<ComplaintDetailRoute />, '/c1');
+  expect(((await screen.findByRole('button', { name: 'Assigned' })) as HTMLButtonElement).disabled).toBe(true);
+  await screen.findByRole('option', { name: 'Roads' });
+  await userEvent.selectOptions(screen.getByLabelText('Department'), 'd1');
+  await screen.findByText('Someone else changed this.');
+});
+
+test('overview shows no numbers while loading and explains a failure', async () => {
+  answers['/api/analytics/overview'] = () => ({ status: 503, json: { detail: 'Server is busy.' } });
+  answers['/api/complaints'] = () => ({ json: { items: [], total: 0 } });
+  show(<Overview />);
+  expect(screen.queryByText('0')).toBeNull();
+  const alert = await screen.findByRole('alert');
+  expect(within(alert).getByText('Server is busy.')).toBeTruthy();
+  await screen.findByText(/No complaints yet/);
+});
+
+test('new complaints appear when the data is refreshed', async () => {
+  const client = show(<Complaints />);
+  await screen.findByText('PTH-2026-000001');
+  answers['/api/complaints'] = () => ({ json: { items: [{ ...complaint, id: 'c2', complaint_number: 'PTH-2026-000002' }, complaint], total: 2 } });
+  void client.invalidateQueries({ queryKey: ['complaints'] }); // what the live line does
+  await screen.findByText('PTH-2026-000002');
+});
+
+test('map colours and small helpers', () => {
+  expect(markerStyle('high', 'pending')).toMatchObject({ color: '#b3261e', letter: 'H' });
+  expect(markerStyle('high', 'resolved')).toMatchObject({ color: '#24704a', letter: '✓' });
+  expect(place(complaint)).toBe('Address not available');
+  expect(ago('2026-12-27T05:00:00Z', Date.parse('2026-12-27T07:30:00Z'))).toBe('2 h ago');
+  expect(Date.parse(dayEnd('2026-12-27')!) - Date.parse(dayStart('2026-12-27')!)).toBe(86_400_000);
+});
+
+function ComplaintDetailRoute() {
+  return (
+    <Routes>
+      <Route path=":id" element={<ComplaintPage me={authority} />} />
+    </Routes>
+  );
+}

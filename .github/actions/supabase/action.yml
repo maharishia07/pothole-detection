@@ -1,0 +1,29 @@
+name: Local Supabase
+description: Start a real Supabase stack, apply the migrations, and point the API and dashboard at it
+runs:
+  using: composite
+  steps:
+    - uses: supabase/setup-cli@v1
+      with: { version: latest }
+    - shell: bash
+      run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,postgres-meta
+    - shell: bash
+      run: |
+        supabase status -o env > /tmp/stack.env
+        set -a; . /tmp/stack.env; set +a
+        {
+          echo "PSQL_URL=$DB_URL"
+          echo "DATABASE_URL=${DB_URL/postgresql:/postgresql+psycopg:}"
+          echo "SUPABASE_URL=$API_URL"
+          echo "SUPABASE_PUBLISHABLE_KEY=${PUBLISHABLE_KEY:-$ANON_KEY}"
+          echo "SUPABASE_SECRET_KEY=${SERVICE_ROLE_KEY:-$SECRET_KEY}"
+          echo "SUPABASE_JWT_SECRET=$JWT_SECRET"
+          echo "VITE_API_URL=http://localhost:8000"
+          echo "VITE_SUPABASE_URL=$API_URL"
+          echo "VITE_SUPABASE_PUBLISHABLE_KEY=${PUBLISHABLE_KEY:-$ANON_KEY}"
+          echo "GEOCODER_ENABLED=false"
+          echo "RATE_AUTH_PER_MIN=100000"
+          echo "RATE_FRAMES_PER_MIN=100000"
+          echo "RATE_READ_PER_MIN=100000"
+          echo "RATE_WRITE_PER_MIN=100000"
+        } >> "$GITHUB_ENV"

@@ -22,3 +22,5 @@ ml/runs/
 *.log
 .local-storage/
 .claude/settings.local.json
+frontend/e2e-shots/
+frontend/e2e-output/
