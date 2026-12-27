@@ -1,12 +1,21 @@
 name: Local Supabase
 description: Start a real Supabase stack, apply the migrations, and point the API and dashboard at it
+inputs:
+  alongside:
+    description: A command to run while the stack starts; its failure fails the step
+    default: "true"
 runs:
   using: composite
   steps:
     - uses: supabase/setup-cli@v1
       with: { version: latest }
     - shell: bash
-      run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,postgres-meta
+      env:
+        ALONGSIDE: ${{ inputs.alongside }}
+      run: |
+        bash -ec "$ALONGSIDE" &
+        supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,postgres-meta
+        wait $!
     - shell: bash
       run: |
         supabase status -o env > /tmp/stack.env

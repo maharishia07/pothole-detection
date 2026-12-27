@@ -113,9 +113,9 @@ function Detail({ c, manager }: { c: ComplaintDetail; manager: boolean }) {
                   {items.map((h) => (
                     <li key={h.id} className="relative pb-4 pl-4 text-sm last:pb-0">
                       <span aria-hidden className="absolute top-1.5 -left-[5px] size-2 rounded-full bg-action" />
-                      <strong>{describe(h)}</strong>
+                      <strong className="block">{describe(h)}</strong>
                       {h.remarks && <p>{h.remarks}</p>}
-                      <span className="text-xs text-quiet">
+                      <span className="block text-xs text-quiet">
                         {when(h.created_at)}, {h.updated_by_name || 'Unnamed user'}
                       </span>
                     </li>

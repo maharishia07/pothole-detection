@@ -20,7 +20,7 @@ export default function RoadMap({ points, heat, onSelect, className = 'h-full' }
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map>(null);
   const markers = useRef<MarkerClusterGroup>(null);
-  const fitted = useRef(false);
+  const touched = useRef(false);
   const select = useRef(onSelect);
   select.current = onSelect;
 
@@ -38,13 +38,14 @@ export default function RoadMap({ points, heat, onSelect, className = 'h-full' }
     m.addLayer(asLayer(group));
     map.current = m;
     markers.current = group;
+    const stopFollowing = () => void (touched.current = true);
+    for (const event of ['pointerdown', 'wheel', 'keydown']) box.current!.addEventListener(event, stopFollowing, { passive: true });
     const resize = new ResizeObserver(() => m.invalidateSize());
     resize.observe(box.current!);
     return () => {
       resize.disconnect();
       m.remove();
       map.current = null;
-      fitted.current = false;
     };
   }, []);
 
@@ -71,10 +72,9 @@ export default function RoadMap({ points, heat, onSelect, className = 'h-full' }
         );
       }),
     );
-    // Move the view once. Later live updates must not pull the map away from where someone is looking.
-    if (points.length && !fitted.current) {
+    // Follow new pins until someone uses the map; then live updates must not pull it away from where they look.
+    if (points.length && !touched.current) {
       map.current.fitBounds(L.latLngBounds(points.map((p) => [p.latitude, p.longitude])), { padding: [40, 40], maxZoom: 17 });
-      fitted.current = true;
     }
   }, [points]);
 

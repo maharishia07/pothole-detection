@@ -44,7 +44,7 @@ export default function Analytics() {
                     <XAxis type="number" allowDecimals={false} />
                     <YAxis type="category" dataKey="name" width={70} />
                     <Tooltip />
-                    <Bar dataKey="total" name="Complaints" label={{ position: 'insideRight', fill: '#fff' }}>
+                    <Bar dataKey="total" name="Complaints" label={{ position: 'insideLeft', fill: '#1b2225', fontWeight: 700 }}>
                       {items.map((i) => (
                         <Cell key={i.severity} fill={COLORS[i.severity]} />
                       ))}

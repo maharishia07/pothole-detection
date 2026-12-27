@@ -89,7 +89,9 @@ jobs:
       - run: pip install -r backend/requirements-dev.txt
       - run: test -f ml/evaluation/eval_data/manifest.json || python ml/evaluation/fetch_eval_set.py --out-dir ml/evaluation/eval_data --country India --potholes 25 --clean 25
       - uses: ./.github/actions/supabase
-      - run: npm ci && npx playwright install --with-deps chromium && npx vite build
+        with:
+          alongside: cd frontend && npm ci && npx playwright install --with-deps chromium
+      - run: npx vite build
         working-directory: frontend
       - name: Start the API and the dashboard
         run: |

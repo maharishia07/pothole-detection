@@ -58,13 +58,13 @@ function Card({ id, onClose }: { id: string; onClose: () => void }) {
   const query = useQuery({ queryKey: ['complaints', id], queryFn: () => api<ComplaintDetail>(`/api/complaints/${id}`) });
   return (
     <aside aria-label="Selected complaint" className="panel absolute inset-x-3 bottom-3 z-10 max-h-[80%] overflow-y-auto p-4 shadow-xl sm:inset-x-auto sm:top-3 sm:right-3 sm:bottom-auto sm:w-80">
-      <button className="btn float-right" onClick={onClose}>
+      <button className="btn absolute top-3 right-3" onClick={onClose}>
         Close
       </button>
       <Loaded query={query}>
         {(c) => (
           <div className="grid gap-3 text-sm">
-            <h2 className="text-lg font-bold">{c.complaint_number}</h2>
+            <h2 className="pr-20 text-lg font-bold">{c.complaint_number}</h2>
             <Photo src={c.annotated_image_url} alt={`Pothole of complaint ${c.complaint_number}`} />
             <div className="flex items-center gap-3">
               <SeverityTag severity={c.severity} /> <StatusTag status={c.status} />

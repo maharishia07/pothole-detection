@@ -19,6 +19,10 @@ body {
   @apply bg-concrete text-ink font-sans antialiased;
   font-variant-numeric: tabular-nums;
 }
+/* A wide table scrolls inside its own box; it must not push the page wider than a phone. */
+.grid > * {
+  min-width: 0;
+}
 :focus-visible {
   outline: 3px solid var(--color-action);
   outline-offset: 2px;
@@ -48,7 +52,7 @@ body {
 .pin span {
   rotate: 45deg;
 }
-.cluster {
+.cluster.leaflet-marker-icon {
   display: grid;
   place-items: center;
   border-radius: 50%;

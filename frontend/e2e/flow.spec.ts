@@ -139,7 +139,7 @@ test('from a road photo to a verified repair', async ({ page, request }) => {
 
   // Phone width: nothing may be wider than the screen
   await page.setViewportSize({ width: 390, height: 800 });
-  for (const [path, name] of [['/', '09-phone-overview'], ['/map', '10-phone-map'], ['/complaints', '11-phone-complaints'], [`/complaints/${first.complaint_id}`, '12-phone-complaint']]) {
+  for (const [path, name] of [['/', '09-phone-overview'], ['/map', '10-phone-map'], ['/complaints', '11-phone-complaints'], ['/analytics', '13-phone-analytics'], ['/admin', '14-phone-people'], [`/complaints/${first.complaint_id}`, '12-phone-complaint']]) {
     await page.goto(path!);
     await page.waitForTimeout(1500);
     await shot(page, name!);
