@@ -16,6 +16,8 @@ ml/datasets/*
 !ml/datasets/.gitkeep
 ml/evaluation/eval_data/
 ml/runs/
+backend/weights/
+.vercel/
 *.pt
 *.pth
 *.zip

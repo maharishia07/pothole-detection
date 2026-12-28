@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
-const API = import.meta.env.VITE_API_URL as string;
+/** Empty on Vercel, where the API has the same address as this page. */
+const API = (import.meta.env.VITE_API_URL as string) || location.origin;
 
 /** Browser-safe key only. It is used for the session and live updates; data comes from our API. */
 export const supabase = createClient(

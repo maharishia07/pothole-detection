@@ -57,7 +57,7 @@ access works at once. Row Level Security repeats the same rules for direct reads
 | Passwords | only Supabase Auth sees and stores them |
 | Bots | Cloudflare Turnstile at sign-in and sign-up, plus limits per address and per account |
 | Overload | limits per person on frames, reads and writes, counted in Postgres |
-| Uploads | real JPEG, PNG or WebP only, 8 MB and 25 megapixels; re-encoded, so hidden data is dropped |
+| Uploads | real JPEG, PNG or WebP only, 4 MB and 25 megapixels; re-encoded, so hidden data is dropped |
 | Photos | private bucket, links valid for 10 minutes |
 | Two people editing | the second gets a conflict message instead of overwriting |
 | Traceability | history and audit rows cannot be edited |

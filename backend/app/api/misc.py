@@ -1,5 +1,6 @@
 """Locations, notifications, departments, people, local files and health."""
 
+import secrets
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from app.core import db
 from app.core.config import get_settings
 from app.core.security import CurrentUser, Staff, SuperAdmin
 from app.gps.geocode import reverse_geocode
+from app.maintenance import upkeep
 from app.services.events import audit
 from app.services.storage import LocalStorage, get_storage
 
@@ -121,6 +123,15 @@ def local_file(path: str, expires: int, signature: str) -> Response:
     if not isinstance(storage, LocalStorage) or not storage.check(path, expires, signature):
         raise HTTPException(403, "This link is not valid or has expired.")
     return Response(storage.load(path), media_type="image/jpeg")
+
+
+@router.get("/api/upkeep", include_in_schema=False)
+def run_upkeep(request: Request) -> dict:
+    """Called once a day by Vercel, which proves itself with CRON_SECRET."""
+    secret = get_settings().cron_secret
+    if not secret or not secrets.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {secret}".encode()):
+        raise HTTPException(401, "Not allowed.")
+    return upkeep()
 
 
 @router.get("/health", tags=["health"])

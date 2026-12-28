@@ -6,7 +6,9 @@ from pathlib import Path
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ROOT = Path(__file__).resolve().parents[3]
+BACKEND = Path(__file__).resolve().parents[2]
+ROOT = BACKEND.parent
+MODEL = "rfdetr_small_mixed.int8.onnx"
 
 
 class Settings(BaseSettings):
@@ -23,6 +25,8 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""
     cors_origins: str = "http://localhost:5173"
     sentry_dsn: str = ""
+    behind_vercel: bool = False  # set by the release workflow
+    cron_secret: str = ""  # Vercel sends it with the daily upkeep call
 
     # Evidence photos: "supabase", or "local" for development and tests
     storage_backend: str = "supabase"
@@ -30,12 +34,13 @@ class Settings(BaseSettings):
     signed_url_seconds: int = 600
 
     # Uploads
-    max_image_bytes: int = 8 * 1024 * 1024
+    max_image_bytes: int = 4 * 1024 * 1024  # Vercel refuses requests above 4.5 MB
     max_image_pixels: int = 25_000_000
     max_batch_frames: int = 20
 
     # Detection
-    model_path: Path = ROOT / "ml/weights/rfdetr_small_mixed.int8.onnx"
+    # The release copies the model into backend/, because Vercel packs only that folder.
+    model_path: Path = next((p for p in [BACKEND / "weights" / MODEL] if p.exists()), ROOT / "ml/weights" / MODEL)
     confidence_threshold: float = Field(0.5, ge=0, le=1)
     nms_iou: float = Field(0.45, ge=0, le=1)
     inference_threads: int = 0  # 0 = let the runtime decide
@@ -95,6 +100,8 @@ class Settings(BaseSettings):
                 raise ValueError("production must use supabase storage")
             if "*" in self.cors_origins:
                 raise ValueError("production CORS must name its origins")
+            if self.behind_vercel and len(self.cron_secret) < 16:
+                raise ValueError("production on Vercel needs a cron_secret of at least 16 characters")
         return self
 
 

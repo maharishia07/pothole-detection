@@ -3,7 +3,7 @@
 A phone films the road. The model finds potholes, each one gets its place and time, and a complaint is created by itself.
 Municipal staff see it live on a map, assign it, and check the repair.
 
-## Status, 27 Dec 2026
+## Status, 28 Dec 2026
 
 | Part | State |
 |---|---|
@@ -11,7 +11,7 @@ Municipal staff see it live on a map, assign it, and check the repair.
 | API and detection (`backend/`) | works; checked in CI with the real model |
 | Dashboard, Road Desk (`frontend/`) | works; checked in CI in a real browser |
 | Phone app, Road Watch (`mobile/`) | works on an Android emulator whose camera plays road photos, online and offline; not yet tried on a real phone or road |
-| Release, rollback, monitoring, backup | written, never run: needs accounts, see `docs/DEPLOYMENT.md` |
+| Release to Vercel, rollback, monitoring, backup | the package is built and started in CI; never released: needs accounts, see `docs/DEPLOYMENT.md` |
 | Payments | left out by decision |
 
 **Before relying on it:** the model finds about half of the potholes in a single picture and raises false alarms on some
@@ -41,4 +41,4 @@ The phone app is described at the end of `docs/DEPLOYMENT.md`.
 ## Tests
 
 They run in GitHub Actions on every push: rules, API, model, dashboard, phone queue, the whole flow in a browser, the
-container and a secret scan (`ci.yml`), and the app on an Android emulator (`android.yml`).
+Vercel package, the container and a secret scan (`ci.yml`), and the app on an Android emulator (`android.yml`).

@@ -10,14 +10,6 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      {
-        name: 'headers-file',
-        apply: 'build',
-        generateBundle() {
-          const lines = Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`);
-          this.emitFile({ type: 'asset', fileName: '_headers', source: `/*\n${lines.join('\n')}\n` });
-        },
-      },
     ],
     envDir: '..',
     preview: { headers },
