@@ -41,6 +41,18 @@ def test_two_frames_make_one_complaint_with_everything_saved(drive, authority):
     assert [(h["new_status"], h["updated_by_name"]) for h in history] == [("pending", "System")]
 
 
+def test_first_and_last_seen_come_from_all_pictures_not_the_best_one(drive, detector, authority):
+    detector.confidence = 0.6
+    first = drive.info()
+    drive.send(first)
+    detector.confidence = 0.9
+    last = drive.info()
+    c = authority.get(f"/api/complaints/{drive.send(last).json()['reports'][0]['complaint_id']}").json()
+    assert c["confidence"] == pytest.approx(0.9)
+    assert [datetime.fromisoformat(c[k]) for k in ("first_detected_at", "last_detected_at")] == [
+        datetime.fromisoformat(i["captured_at"]) for i in (first, last)]
+
+
 def test_one_sighting_or_poor_gps_makes_no_complaint(drive, sql):
     assert drive.send().json()["status"] == "candidate"
     for bad in ({"accuracy": 80}, {"gps_age": 60}):
