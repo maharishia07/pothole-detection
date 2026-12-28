@@ -71,6 +71,23 @@ def test_doubtful_spot_is_reported_but_marked(drive, second_look, make_person, a
         assert authority.get(path).json()["doubt"] is None
 
 
+def test_close_up_on_foot_is_reported(make_person, detector, second_look, authority):
+    detector.boxes, second_look.whole = [], Look(0.8, "a wall")
+    person = make_person()
+    assert Drive(person).send().json()["status"] == "no_pothole", "from a vehicle the detector decides alone"
+
+    c = authority.get(f"/api/complaints/{Drive(person, source='smartphone').report()['complaint_id']}").json()
+    assert c["severity"] == "medium" and "size is unknown" in c["severity_reasons"][0]
+    assert c["confidence"] == pytest.approx(0.8) and c["doubt"] is None
+
+    detector.faint_boxes = [(0.45, 0.45, 0.5, 0.5)]
+    c = authority.get(f"/api/complaints/{Drive(person, source='smartphone').report()['complaint_id']}").json()
+    assert c["severity"] == "low" and c["detections"][0]["bounding_box"] == pytest.approx([0.45, 0.45, 0.5, 0.5])
+
+    second_look.whole = Look(0.4, "a wall")
+    assert Drive(person, source="smartphone").send().json()["status"] == "no_pothole"
+
+
 def test_without_a_second_look_nothing_is_doubted(drive, second_look, client, authority):
     client.app.state.second_look = None
     assert authority.get(f"/api/complaints/{drive.report()['complaint_id']}").json()["doubt"] is None

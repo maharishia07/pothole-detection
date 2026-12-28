@@ -23,17 +23,22 @@ class ScriptedDetector:
     def __init__(self):
         self.boxes = [BOX]
         self.confidence = 0.8
+        self.faint_boxes = []  # what it only sees with a lower threshold
 
     def detect(self, image, threshold=None):
-        return [Detection(b, self.confidence) for b in self.boxes]
+        return [Detection(b, self.confidence) for b in self.boxes] or [Detection(b, threshold) for b in self.faint_boxes if threshold]
 
 
 class ScriptedSecondLook:
     def __init__(self):
         self.answer = Look(0.9, "a manhole cover on a road")
+        self.whole = Look(0.1, "a wall")
 
     def look(self, image, found):
         return [self.answer] * len(found)
+
+    def close_up(self, image):
+        return self.whole, (0.2, 0.2, 0.8, 0.8)
 
 
 def picture(seed=None) -> bytes:

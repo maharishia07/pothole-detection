@@ -14,7 +14,7 @@ from app.complaints.severity import SeverityConfig, estimate_severity
 from app.complaints.workflow import TRANSITIONS, transition_error
 from app.core.config import Settings
 from app.ml.detector import decode_rfdetr, decode_yolo, non_max_suppression
-from app.ml.second_look import LABELS, SIDE, judge, square_around
+from app.ml.second_look import LABELS, SIDE, close_up_views, cut, judge, square_around
 from app.ml.tracking import Track, metres_between, update_tracks
 from app.services.images import difference_hash, open_image
 
@@ -44,6 +44,15 @@ def test_second_look_square_stays_inside_the_picture():
     picture = np.zeros((300, 400, 3), np.uint8)
     for box in [(0, 0, 0.01, 0.01), (0.95, 0.9, 1, 1), (0, 0, 1, 1), (0.4, 0, 0.5, 1)]:
         assert square_around(picture, box).shape == (SIDE, SIDE, 3)
+
+
+def test_close_up_views_are_squares_in_the_middle():
+    for height, width in ((1600, 1200), (300, 900)):
+        picture = np.zeros((height, width, 3), np.uint8)
+        whole, half = close_up_views(picture)
+        assert max(whole[2] - whole[0], whole[3] - whole[1]) == pytest.approx(1)  # touches two edges
+        assert (half[2] - half[0]) * 2 == pytest.approx(whole[2] - whole[0])
+        assert cut(picture, whole).shape == cut(picture, half).shape == (SIDE, SIDE, 3)
 
 
 def test_second_look_labels_are_complete():

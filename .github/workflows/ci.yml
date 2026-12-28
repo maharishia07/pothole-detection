@@ -53,6 +53,11 @@ jobs:
           key: rdd2022-india-25-25-${{ hashFiles('ml/evaluation/fetch_eval_set.py') }}
       - run: pip install -r backend/requirements-dev.txt
       - run: test -f ml/evaluation/eval_data/manifest.json || python ml/evaluation/fetch_eval_set.py --out-dir ml/evaluation/eval_data --country India --potholes 25 --clean 25
+      - uses: actions/cache@v4
+        with:
+          path: ml/evaluation/close_ups
+          key: close-ups-${{ hashFiles('ml/evaluation/fetch_close_ups.py') }}
+      - run: test -f ml/evaluation/close_ups/done || python ml/evaluation/fetch_close_ups.py ml/evaluation/close_ups
       - run: sh ml/weights/fetch_second_look.sh
       - run: pytest tests/test_model.py -rs -s
         working-directory: backend

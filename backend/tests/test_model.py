@@ -3,7 +3,9 @@
 import os
 from pathlib import Path
 
+import numpy as np
 import pytest
+from PIL import Image
 
 from app.core.config import Settings
 from app.ml.detector import Detection, OnnxDetector
@@ -41,6 +43,33 @@ def test_threshold_filters_and_boxes_are_inside_the_frame(model):
         assert [d.confidence for d in everything] == sorted((d.confidence for d in everything), reverse=True)
         middle = everything[len(everything) // 2].confidence
         assert model.detect(image, middle + 0.0001) == [d for d in everything if d.confidence > middle + 0.0001]
+
+
+def test_close_ups_are_found_on_foot(model):
+    """Web photos as a phone sees them on a screen: upright, sideways, and filling only half the picture."""
+    s = Settings(_env_file=None)
+    second, folder = ClipSecondLook(s.second_look_path), DATA.parent / "close_ups"
+    potholes = [Image.open(p) for p in sorted((folder / "potholes").glob("*.jpg"))][:20]
+    streets = [Image.open(p) for p in sorted((folder / "streets").glob("*.jpg"))][:20] + [Image.fromarray(p) for p in photos("clean")]
+    assert len(potholes) == 20 and len(streets) >= 40
+
+    def on_screen(photo, share):
+        page = Image.new("RGB", (1200, 1600), (38, 36, 34))
+        width = int(1200 * share)
+        photo = photo.resize((width, int(photo.height * width / photo.width)))
+        page.paste(photo, ((1200 - photo.width) // 2, (1600 - photo.height) // 2))
+        return page
+
+    def found(pictures):
+        return sum(second.close_up(np.asarray(p))[0].pothole_score >= s.close_up_score for p in pictures)
+
+    hits = {"direct": found(potholes), "full width": found(on_screen(p, 0.9) for p in potholes),
+            "sideways": found(on_screen(p, 0.9).rotate(90, expand=True) for p in potholes),
+            "half width": found(on_screen(p, 0.5) for p in potholes)}
+    wrong = found(streets)
+    print(f"close-ups of 20: {hits}; wrong on {len(streets)} streets: {wrong}")
+    assert hits["direct"] >= 16 and hits["full width"] >= 13 and hits["half width"] >= 13, hits
+    assert wrong <= 2, wrong
 
 
 def test_second_look_keeps_potholes_and_doubts_a_cup(model):

@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     second_look_path: Path = weights(SECOND_LOOK)
     # A complaint is marked doubtful when the second model believes "pothole" less than this. 0 turns that model off.
     doubt_below: float = Field(0.2, ge=0, le=1)
+    # On foot, a picture in which the detector finds nothing still counts when the second model believes this much
+    # that it shows a pothole. Above 1 turns this off.
+    close_up_score: float = Field(0.6, gt=0)
+    close_up_outline: float = Field(0.1, ge=0, le=1)  # the detector's weak box is good enough to show where it is
 
     # Temporal confirmation
     confirm_hits: int = Field(2, ge=1)

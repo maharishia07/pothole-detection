@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import Connection
 
 from app.complaints.matching import Candidate, choose_match, hash_similarity
-from app.complaints.severity import SeverityConfig, estimate_severity
+from app.complaints.severity import Severity, SeverityConfig, estimate_severity
 from app.core import db
 from app.core.config import Settings, get_settings
 from app.core.security import User
@@ -20,6 +20,8 @@ from app.services.events import add_history, notify
 from app.services.storage import get_storage
 
 DEDUPE_LOCK = 727402
+# Stored as the model version of what the second model found by itself
+CLOSE_UP, CLOSE_UP_NO_OUTLINE = "clip-close-up", "clip-close-up-no-outline"
 
 
 @dataclass(frozen=True)
@@ -72,12 +74,15 @@ def process_frame(user: User, session_id: UUID, frame: Frame, detector: Detector
         if hash_similarity(session["last_frame_hash"], frame_hash) >= limit:
             return answer("duplicate_frame", "Same picture as the last one.", []), []
 
-    found = detector.detect(image)
+    found, version = detector.detect(image), detector.version
     problem = location_problem(frame, settings)
     looks: list[Look | None] = [None] * len(found)
-    if found and not problem:
-        if second_look:
+    if second_look and not problem:
+        if found:
             looks = second_look.look(image, found)
+        elif session["source_type"] == "smartphone":
+            found, looks, version = find_close_up(image, detector, second_look, settings)
+    if found and not problem:
         # Before the transaction, so no database lock waits on the network.
         path = f"detections/{session_id}/{frame.client_frame_id}"
         get_storage().save(f"{path}.jpg", images.to_jpeg(image))
@@ -94,13 +99,24 @@ def process_frame(user: User, session_id: UUID, frame: Frame, detector: Detector
         elif not found:
             result = answer("no_pothole", problem, [])
         else:
-            reports = record(conn, session, frame, image, found, looks, detector.version, settings)
+            reports = record(conn, session, frame, image, found, looks, version, settings)
             result = answer("reported" if reports else "candidate", None, found, reports)
         db.run(conn, "update monitoring_sessions set frames_processed = frames_processed + 1, last_frame_hash = :hash where id = :id",
                id=session_id, hash=frame_hash)
         db.run(conn, "insert into processed_frames (session_id, client_frame_id, result) values (:s, :f, cast(:r as jsonb))",
                s=session_id, f=frame.client_frame_id, r=db.to_json(result))
     return result, [r["complaint_id"] for r in reports if r["needs_address"]]
+
+
+def find_close_up(image, detector: Detector, second_look: SecondLook, s: Settings) -> tuple[list[Detection], list[Look | None], str]:
+    """A pothole that fills the picture, which the detector does not recognise."""
+    look, view = second_look.close_up(image)
+    if look.pothole_score < s.close_up_score:
+        return [], [], detector.version
+    score = round(look.pothole_score, 4)
+    if outlines := detector.detect(image, s.close_up_outline):
+        return [Detection(outlines[0].box, score)], [look], CLOSE_UP
+    return [Detection(view, score)], [look], CLOSE_UP_NO_OUTLINE
 
 
 def answer(status: str, message: str | None, found: list[Detection], reports: list[dict] | None = None) -> dict:
@@ -170,8 +186,13 @@ def record(conn: Connection, session: dict, frame: Frame, image, found: list[Det
 def report_track(conn: Connection, session: dict, track: Track, s: Settings) -> dict:
     """Turn a confirmed track into a new complaint, or add it to the one it matches."""
     best = db.row(conn, "select * from detections where track_id = :id order by confidence desc, gps_accuracy limit 1", id=track.id)
-    severity = estimate_severity(tuple(best["bounding_box"]), best["confidence"], SeverityConfig(
-        s.severity_medium_score, s.severity_high_score, s.severity_full_area, s.severity_full_width))
+    if best["model_version"] == CLOSE_UP_NO_OUTLINE:
+        severity = Severity("medium", s.severity_medium_score, [
+            "The picture shows a pothole, but not where its edges are, so its size is unknown.",
+            f"Model confidence is {best['confidence']:.0%}.", "Medium until an official sets it."])
+    else:
+        severity = estimate_severity(tuple(best["bounding_box"]), best["confidence"], SeverityConfig(
+            s.severity_medium_score, s.severity_high_score, s.severity_full_area, s.severity_full_width))
 
     # Judged on the picture staff will see: the most confident one.
     score = best["pothole_score"]
