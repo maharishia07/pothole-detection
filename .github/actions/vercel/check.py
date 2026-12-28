@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-LIMIT_MB = 500  # Vercel's limit for Python, unpacked
+LIMIT_MB = 1000  # Vercel takes 5 GB; more than this means something slipped in
 out = Path(".vercel/output/services")
 packed = out / "api/functions/fastapi.func"
 target = Path(tempfile.mkdtemp())
@@ -25,11 +25,9 @@ for name, source in json.loads((packed / ".vc-config.json").read_text())["filePa
     shutil.copy(source, target / name)
 size = sum(f.stat().st_size for f in target.rglob("*") if f.is_file()) / 1e6
 print(f"API: {size:.0f} MB of {LIMIT_MB}")
-assert size < LIMIT_MB, "too large for Vercel"
+assert size < LIMIT_MB, "larger than expected"
 assert (out / "web/static/index.html").exists(), "the dashboard is missing"
-for f in Path(".vercel/output").rglob("*.json"):
-    text = f.read_text()
-    print(f, "bom1" in text, "/api/upkeep" in text)
+assert "/api/upkeep" in (Path(".vercel/output/config.json")).read_text(), "the daily upkeep is missing"
 
 env = {"PATH": os.environ["PATH"], "PYTHONPATH": "_vendor", "PYTHONNOUSERSITE": "1", "HOME": str(target)}
 speed = """

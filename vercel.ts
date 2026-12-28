@@ -4,7 +4,7 @@ import { securityHeaders } from './frontend/headers';
 const security = Object.entries(securityHeaders(process.env as Record<string, string>)).map(([key, value]) => ({ key, value }));
 
 export const config = {
-  regions: ['bom1'], // Mumbai: keep the Supabase project in the same place
+  regions: ['bom1'], // Mumbai, like the Supabase project. deploy.yml repeats it, because the built package does not carry it.
   git: { deploymentEnabled: false }, // only deploy.yml releases, after the tests
   crons: [{ path: '/api/upkeep', schedule: '30 20 * * *' }], // 02:00 in India; the free plan allows one run a day
   services: {

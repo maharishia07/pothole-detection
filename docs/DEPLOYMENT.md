@@ -18,13 +18,13 @@ What Vercel's free plan limits, and how the project deals with it:
 | Limit | Effect |
 |---|---|
 | 4.5 MB for one request | phone and dashboard shrink photos to 1,600 pixels before sending |
-| 4 processor-hours a month | the model's speed on one processor is printed by the CI job `vercel`; long daily drives will use this up, and Vercel may then pause the project |
+| 4 processor-hours a month | the model needs 0.26 s a picture on one processor of the CI machine, so very roughly 40,000 pictures a month with the rest of the work; beyond that Vercel may pause the project |
 | one scheduled job a day | clean-up and repeated address lookups run once, at about 02:00 in India |
-| 500 MB package | checked in CI |
+| 250 MB package, 5 GB with *large functions* (beta) | the API is about 490 MB, mostly OpenCV, so large functions are switched on |
 | rollback to the previous release only | older ones: revert the commit and release again |
 
-Services, the Vercel feature that joins dashboard and API in one project, is still marked beta. `backend/Dockerfile` stays
-tested, so the API can move to any container host.
+Two Vercel features used here are still marked beta: *services* (dashboard and API in one project) and *large functions*.
+`backend/Dockerfile` stays tested, so the API can move to any container host.
 
 ## Set up once
 
@@ -40,7 +40,8 @@ In the project's settings on vercel.com:
   `DATABASE_URL` (transaction pooler, with `postgresql://` replaced by `postgresql+psycopg://`), `SUPABASE_SECRET_KEY`,
   `CRON_SECRET` (a random text of 32 characters)
 - Environment Variables, not secret: `APP_ENV` = `production`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
-  `CORS_ORIGINS` = `https://road-desk.vercel.app` (your real address)
+  `CORS_ORIGINS` = `https://road-desk.vercel.app` (your real address), `VERCEL_SUPPORT_LARGE_FUNCTIONS` = `1`
+- Functions → Region: Mumbai (bom1)
 - Deployment Protection: keep *Standard Protection*, and add a *Protection Bypass for Automation* secret
 - Account Settings → Tokens: create a token for the releases
 
@@ -67,6 +68,7 @@ Then run *deploy* once by hand: Actions → deploy → Run workflow.
 
 - Sign in from two networks: the `auth-ip:` rows in `rate_limits` must differ.
 - Send pictures of one pothole: within a minute the complaint must have its address. It is looked up after the answer is sent.
+- Open a complaint in the dashboard after an hour without use, and note how long the first answer takes.
 - The next day: Vercel → Logs shows `upkeep finished`.
 
 ## Releasing
