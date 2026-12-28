@@ -157,10 +157,20 @@ test('from a road photo to a verified repair', async ({ page, request }) => {
   expect(errors.filter((e) => /content security policy/i.test(e)), 'the security headers block something we need').toEqual([]);
 });
 
-test('a monitoring user is kept out of the dashboard', async ({ page, request }) => {
-  const driver = await person(request, 'monitoring_user');
+test('someone who signs up on the web is kept out of the dashboard', async ({ page }) => {
+  const email = `web-${randomUUID()}@example.com`;
   await page.goto('/complaints');
-  await page.getByLabel('E-mail').fill(driver.email);
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await page.getByLabel('Name').fill('Web Person');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await shot(page, '15-sign-up');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByText('This dashboard is for authority staff')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await page.goto('/complaints');
+  await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText('This dashboard is for authority staff')).toBeVisible();

@@ -67,6 +67,20 @@ interface Tokens {
 
 export async function signIn(email: string, password: string, captcha: string | null): Promise<void> {
   const { session } = await api<Tokens>('/api/auth/login', { method: 'POST', body: { email, password, captcha_token: captcha } });
+  await keep(session);
+}
+
+/** False when the person must first open the link in their e-mail. New accounts never have staff access. */
+export async function signUp(name: string, email: string, password: string, captcha: string | null): Promise<boolean> {
+  const { session } = await api<Tokens>('/api/auth/register', {
+    method: 'POST',
+    body: { name, email, password, captcha_token: captcha },
+  });
+  if (session) await keep(session);
+  return session !== null;
+}
+
+async function keep(session: Tokens['session']): Promise<void> {
   if (!session) throw new ApiError(401, 'Could not sign in.');
   const { error } = await supabase.auth.setSession(session);
   if (error) throw new ApiError(401, 'Could not sign in.');

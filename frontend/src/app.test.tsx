@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Toasts } from './components/ui';
 import ComplaintPage from './pages/ComplaintPage';
 import Complaints from './pages/Complaints';
+import Login from './pages/Login';
 import Overview from './pages/Overview';
 import { supabase } from './services/api';
 import { ago, dayEnd, dayStart, markerStyle, place } from './services/format';
@@ -66,6 +67,33 @@ function show(page: React.ReactNode, at = '/') {
   return client;
 }
 const lastList = () => calls.filter((c) => c.url.pathname === '/api/complaints').at(-1)!.url.searchParams;
+
+test('sign-up sends the name, then asks to confirm the e-mail', async () => {
+  answers['/api/auth/register'] = () => ({ status: 201, json: { session: null, needs_email_confirmation: true } });
+  show(<Login />);
+  await userEvent.click(screen.getByRole('link', { name: 'Create an account' }));
+  await userEvent.type(screen.getByLabelText('Name'), ' Asha ');
+  await userEvent.type(screen.getByLabelText('E-mail'), 'asha@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'short');
+  await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  expect(calls).toEqual([]); // too short, so nothing is sent
+  await userEvent.type(screen.getByLabelText('Password'), '-but-now-long');
+  await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  expect((await screen.findByRole('status')).textContent).toContain('Open the link');
+  expect(calls[0]!.body).toEqual({ name: 'Asha', email: 'asha@example.com', password: 'short-but-now-long', captcha_token: null });
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+});
+
+test('a refused sign-up says why and stays on the form', async () => {
+  answers['/api/auth/register'] = () => ({ status: 400, json: { detail: 'Could not create this account.' } });
+  show(<Login />, '/signup');
+  await userEvent.type(screen.getByLabelText('Name'), 'Asha');
+  await userEvent.type(screen.getByLabelText('E-mail'), 'asha@example.com');
+  await userEvent.type(screen.getByLabelText('Password'), 'long-enough-password');
+  await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Could not create this account.');
+  expect(screen.getByLabelText<HTMLInputElement>('E-mail').value).toBe('asha@example.com');
+});
 
 test('filters come from the address and reach the server', async () => {
   show(<Complaints />, '/?severity=high&page=2&from=2026-12-01');

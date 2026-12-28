@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, Route, Routes } from 'react-router';
+import { Link, Navigate, Route, Routes } from 'react-router';
 import { Empty, Loaded } from './components/ui';
 import Shell from './layouts/Shell';
 import Login from './pages/Login';
@@ -40,7 +40,7 @@ function SignedIn({ userId }: { userId: string }) {
         user.role === 'monitoring_user' ? (
           <main className="mx-auto max-w-md p-8">
             <h1 className="text-xl font-bold">This dashboard is for authority staff</h1>
-            <p className="my-3 text-sm">Your account can report potholes from the phone app. If you work for the municipality, ask your administrator for access.</p>
+            <p className="my-3 text-sm">Your account is ready, and can report potholes from the phone app. If you work for the municipality, ask your administrator for access.</p>
             <button className="btn" onClick={() => void supabase.auth.signOut()}>
               Sign out
             </button>
@@ -55,6 +55,7 @@ function SignedIn({ userId }: { userId: string }) {
                 <Route path="complaints/:id" element={<ComplaintPage me={user} />} />
                 <Route path="analytics" element={<Analytics />} />
                 {user.role === 'super_admin' && <Route path="admin" element={<Admin me={user} />} />}
+                <Route path="signup" element={<Navigate to="/" replace />} />
                 <Route
                   path="*"
                   element={
