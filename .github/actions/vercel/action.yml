@@ -17,7 +17,8 @@ runs:
         pip install --quiet uv &
         wait
         mkdir -p .vercel backend/weights
-        cp ml/weights/rfdetr_small_mixed.int8.onnx ml/weights/rfdetr_small_mixed.meta.json backend/weights/
+        sh ml/weights/fetch_second_look.sh
+        cp ml/weights/rfdetr_small_mixed.int8.onnx ml/weights/rfdetr_small_mixed.meta.json ml/weights/clip_vit_b16_vision.int8.onnx backend/weights/
         jq -n --arg project "${VERCEL_PROJECT_ID:-prj_ci}" --arg org "${VERCEL_ORG_ID:-team_ci}" \
           '{projectId: $project, orgId: $org, settings: {framework: "services"}}' > .vercel/project.json
         vercel build --prod --yes

@@ -13,6 +13,7 @@ from app.core.ratelimit import check_rate
 from app.core.security import CurrentUser, User
 from app.gps.geocode import fill_address
 from app.ml.detector import Detector
+from app.ml.second_look import SecondLook
 from app.services.images import read_upload
 from app.services.pipeline import Frame, process_frame
 from app.services.storage import with_links
@@ -25,6 +26,13 @@ def get_detector(request: Request) -> Detector:
     if detector is None:
         raise HTTPException(503, "The detection model is not loaded.")
     return detector
+
+
+def get_second_look(request: Request) -> SecondLook | None:
+    return getattr(request.app.state, "second_look", None)
+
+
+Second = Annotated[SecondLook | None, Depends(get_second_look)]
 
 
 class StartSession(BaseModel):
@@ -98,8 +106,9 @@ class FrameInfo(BaseModel):
 
 
 def analyze_one(user: User, session_id: UUID, info: FrameInfo, image: UploadFile, detector: Detector,
-                background: BackgroundTasks) -> dict:
-    result, need_address = process_frame(user, session_id, Frame(**info.model_dump(), data=read_upload(image)), detector)
+                second_look: SecondLook | None, background: BackgroundTasks) -> dict:
+    result, need_address = process_frame(user, session_id, Frame(**info.model_dump(), data=read_upload(image)), detector,
+                                         second_look)
     for complaint_id in need_address:
         background.add_task(fill_address, complaint_id)
     return result
@@ -107,16 +116,16 @@ def analyze_one(user: User, session_id: UUID, info: FrameInfo, image: UploadFile
 
 @router.post("/api/detections/analyze")
 def analyze(user: CurrentUser, background: BackgroundTasks, detector: Annotated[Detector, Depends(get_detector)],
-            session_id: Annotated[UUID, Form()], frame: Annotated[str, Form(max_length=2000)],
+            second_look: Second, session_id: Annotated[UUID, Form()], frame: Annotated[str, Form(max_length=2000)],
             image: Annotated[UploadFile, File()]) -> dict:
     """`frame` is the JSON of FrameInfo."""
     check_rate(f"frames:{user.id}", get_settings().rate_frames_per_min)
-    return analyze_one(user, session_id, parse(TypeAdapter(FrameInfo), frame), image, detector, background)
+    return analyze_one(user, session_id, parse(TypeAdapter(FrameInfo), frame), image, detector, second_look, background)
 
 
 @router.post("/api/detections/batch")
 def analyze_batch(user: CurrentUser, background: BackgroundTasks, detector: Annotated[Detector, Depends(get_detector)],
-                  session_id: Annotated[UUID, Form()], frames: Annotated[str, Form(max_length=40_000)],
+                  second_look: Second, session_id: Annotated[UUID, Form()], frames: Annotated[str, Form(max_length=40_000)],
                   images: Annotated[list[UploadFile], File()]) -> dict:
     """Frames queued offline. Each gets its own answer, so one bad frame does not hold up the rest."""
     infos = parse(TypeAdapter(list[FrameInfo]), frames)
@@ -130,7 +139,7 @@ def analyze_batch(user: CurrentUser, background: BackgroundTasks, detector: Anno
     for info, image in sorted(zip(infos, images, strict=True), key=lambda pair: pair[0].captured_at):
         try:
             results.append({"client_frame_id": info.client_frame_id, "ok": True,
-                            "result": analyze_one(user, session_id, info, image, detector, background)})
+                            "result": analyze_one(user, session_id, info, image, detector, second_look, background)})
         except HTTPException as error:
             if error.status_code >= 500:
                 raise

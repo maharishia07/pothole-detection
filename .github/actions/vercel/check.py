@@ -33,10 +33,13 @@ env = {"PATH": os.environ["PATH"], "PYTHONPATH": "_vendor", "PYTHONNOUSERSITE": 
 speed = """
 import time, resource, numpy as np
 from app.core.config import get_settings
-from app.ml.detector import OnnxDetector
+from app.ml.detector import Detection, OnnxDetector
+from app.ml.second_look import ClipSecondLook
 s = get_settings(); start = time.time(); d = OnnxDetector(s.model_path, 0.5, 0.45, 1); print(f"model loads in {time.time() - start:.1f} s")
+start = time.time(); second = ClipSecondLook(s.second_look_path, 1); print(f"second look loads in {time.time() - start:.1f} s")
 picture = np.random.default_rng(1).integers(0, 255, (1200, 1600, 3), dtype=np.uint8); d.detect(picture); start = time.time()
 for _ in range(5): d.detect(picture)
+middle = time.time(); second.look(picture, [Detection((.4, .4, .6, .6), .9)] * 4); print(f"{(time.time() - middle) / 4:.2f} s for a second look at one spot"); start += time.time() - middle
 print(f"{(time.time() - start) / 5:.2f} s for a picture, {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024} MB memory")
 """
 subprocess.run(["taskset", "-c", "0", sys.executable, "-c", speed], cwd=target, env=env, check=True)

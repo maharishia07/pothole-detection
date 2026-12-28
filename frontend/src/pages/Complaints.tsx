@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { FilterBar } from '../components/FilterBar';
-import { Empty, Loaded, SeverityTag, StatusTag } from '../components/ui';
+import { DoubtTag, Empty, isDoubtful, Loaded, SeverityTag, StatusTag } from '../components/ui';
 import { useFilters } from '../hooks/useFilters';
 import { api } from '../services/api';
 import { place, when } from '../services/format';
@@ -63,7 +63,10 @@ export default function Complaints() {
                             <SeverityTag severity={c.severity} />
                           </td>
                           <td className="px-3">
-                            <StatusTag status={c.status} />
+                            <span className="flex items-center gap-2">
+                              <StatusTag status={c.status} />
+                              {isDoubtful(c) && <DoubtTag />}
+                            </span>
                           </td>
                           <td className="min-w-48 px-3">{place(c)}</td>
                           <td className="px-3">{c.department_name ?? <span className="text-quiet">Not assigned</span>}</td>

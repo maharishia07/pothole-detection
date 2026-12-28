@@ -32,6 +32,8 @@ export interface Complaint extends MapPoint {
   severity_reasons: string[];
   severity_source: 'estimated' | 'manual';
   confidence: number;
+  /** What a second model thinks the spot is instead of a pothole; null when it has no doubt. */
+  doubt: string | null;
   image_url: string | null;
   annotated_image_url: string | null;
   source_type: 'smartphone' | 'vehicle';

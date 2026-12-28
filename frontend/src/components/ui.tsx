@@ -12,6 +12,13 @@ export function SeverityTag({ severity }: { severity: Severity }) {
   );
 }
 
+/** Only while nobody has decided: once an official verifies or rejects it, the model's doubt no longer matters. */
+export const isDoubtful = (c: { doubt: string | null; status: Status }) => Boolean(c.doubt) && (c.status === 'pending' || c.status === 'reopened');
+
+export function DoubtTag() {
+  return <span className="rounded border border-ink px-2 py-0.5 text-xs font-bold whitespace-nowrap">Doubtful</span>;
+}
+
 const DOT: Record<Status, string> = {
   pending: 'bg-lane',
   verified: 'bg-action',

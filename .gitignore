@@ -26,3 +26,5 @@ backend/weights/
 .claude/settings.local.json
 frontend/e2e-shots/
 frontend/e2e-output/
+# Fetched by ml/weights/fetch_second_look.sh
+ml/weights/clip_*.onnx*

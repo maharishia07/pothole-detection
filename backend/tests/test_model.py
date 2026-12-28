@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from app.core.config import Settings
-from app.ml.detector import OnnxDetector
+from app.ml.detector import Detection, OnnxDetector
+from app.ml.second_look import ClipSecondLook
 from app.services.images import open_image
 
 DATA = Path(os.environ.get("EVAL_DATA", "../ml/evaluation/eval_data"))
@@ -40,3 +41,16 @@ def test_threshold_filters_and_boxes_are_inside_the_frame(model):
         assert [d.confidence for d in everything] == sorted((d.confidence for d in everything), reverse=True)
         middle = everything[len(everything) // 2].confidence
         assert model.detect(image, middle + 0.0001) == [d for d in everything if d.confidence > middle + 0.0001]
+
+
+def test_second_look_keeps_potholes_and_doubts_a_cup(model):
+    s = Settings(_env_file=None)
+    second = ClipSecondLook(s.second_look_path)
+    spots = [look.pothole_score for p in photos("potholes") for look in second.look(p, model.detect(p)) if look]
+    kept = sum(score >= s.doubt_below for score in spots)
+    print(f"second look: {kept} of {len(spots)} spots on pothole photos kept")
+    assert len(spots) >= 10 and kept >= 0.75 * len(spots), f"only {kept}/{len(spots)} kept"
+
+    cup = open_image((Path(__file__).parent / "cup.jpg").read_bytes())
+    [look] = second.look(cup, [Detection((0.29, 0.05, 0.68, 0.51), 0.8)])
+    assert look.pothole_score < s.doubt_below, look

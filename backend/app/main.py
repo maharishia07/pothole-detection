@@ -6,10 +6,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import analytics, auth, complaints, misc, monitoring, verification
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.observability import add_request_logging, log, set_up_logging
+from app.ml.second_look import ClipSecondLook, SecondLook
 
 MAX_BODY = 4_500_000  # the same limit as Vercel, so every host behaves alike
+
+
+def load_second_look(s: Settings) -> SecondLook | None:
+    if not s.doubt_below:
+        return None
+    if not s.is_production and not s.second_look_path.exists():
+        log.warning("no second look: run ml/weights/fetch_second_look.sh to have doubtful complaints marked")
+        return None
+    return ClipSecondLook(s.second_look_path, s.inference_threads)
 
 
 @asynccontextmanager
@@ -21,6 +31,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # A missing or broken model stops the start, so a bad release never takes traffic.
         app.state.detector = OnnxDetector(s.model_path, s.confidence_threshold, s.nms_iou, s.inference_threads)
         log.info("model loaded", extra={"fields": {"version": app.state.detector.version, "provider": app.state.detector.provider}})
+        app.state.second_look = load_second_look(s)
     yield
 
 

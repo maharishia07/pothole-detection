@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from app.core.config import get_settings
+from app.ml.second_look import Look
 from tests.conftest import BOX, Drive, picture
 
 pytestmark = pytest.mark.integration
@@ -53,6 +54,26 @@ def test_long_look_at_one_pothole_counts_once(drive, authority):
     for _ in range(4):
         assert drive.send().json()["status"] == "candidate"
     assert authority.get(f"/api/complaints/{report['complaint_id']}").json()["detection_count"] == 1
+
+
+def test_doubtful_spot_is_reported_but_marked(drive, second_look, make_person, authority, sql):
+    second_look.answer = Look(0.02, "food")
+    report = drive.report()
+    path = f"/api/complaints/{report['complaint_id']}"
+    c = authority.get(path).json()
+    assert c["doubt"] == "food" and c["status"] == "pending"
+    alerts = sql("select message from notifications where complaint_id = :c", c=c["id"])
+    assert alerts and all("doubtful" in a["message"] for a in alerts)
+    # A convincing sighting settles it, and a later doubtful one does not bring it back.
+    for answer in (Look(0.9, "a wall"), Look(0.02, "food")):
+        second_look.answer = answer
+        Drive(make_person(), (drive.lat, drive.lng)).report()
+        assert authority.get(path).json()["doubt"] is None
+
+
+def test_without_a_second_look_nothing_is_doubted(drive, second_look, client, authority):
+    client.app.state.second_look = None
+    assert authority.get(f"/api/complaints/{drive.report()['complaint_id']}").json()["doubt"] is None
 
 
 def test_another_user_updates_the_same_complaint(drive, make_person, authority):

@@ -21,7 +21,7 @@ Level = Literal["low", "medium", "high"]
 Coordinate = Annotated[float, Form(allow_inf_nan=False)]
 
 FIELDS = """c.id, c.complaint_number, c.latitude, c.longitude, c.gps_accuracy, c.address, c.road_name, c.landmark, c.area,
-  c.city, c.geocode_status, c.severity, c.severity_score, c.severity_reasons, c.severity_source, c.confidence, c.image_url,
+  c.city, c.geocode_status, c.severity, c.severity_score, c.severity_reasons, c.severity_source, c.confidence, c.doubt, c.image_url,
   c.annotated_image_url, c.source_type, c.status, c.assigned_department_id, d.department_name, c.detection_count,
   c.reopen_count, c.first_detected_at, c.last_detected_at, c.created_at, c.updated_at, c.resolution_image_url, c.resolved_at"""
 SORTS = {

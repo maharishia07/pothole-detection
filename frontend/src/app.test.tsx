@@ -16,7 +16,7 @@ vi.mock('./maps/RoadMap', () => ({ default: () => <div>map</div> }));
 const complaint: Complaint = {
   id: 'c1', complaint_number: 'PTH-2026-000001', latitude: 13, longitude: 80, severity: 'high', status: 'pending', gps_accuracy: 5,
   address: null, road_name: null, landmark: null, area: null, city: null, geocode_status: 'failed', severity_reasons: ['Covers 9%'],
-  severity_source: 'estimated', confidence: 0.81, image_url: 'http://x/a.jpg', annotated_image_url: 'http://x/b.jpg', source_type: 'vehicle',
+  severity_source: 'estimated', confidence: 0.81, doubt: null, image_url: 'http://x/a.jpg', annotated_image_url: 'http://x/b.jpg', source_type: 'vehicle',
   assigned_department_id: null, department_name: null, detection_count: 2, reopen_count: 0, first_detected_at: '2026-12-27T05:00:00Z',
   last_detected_at: '2026-12-27T05:00:00Z', created_at: '2026-12-27T05:00:00Z', updated_at: '2026-12-27T05:00:01.123456Z',
   resolution_image_url: null, resolved_at: null,
@@ -99,6 +99,19 @@ test('assigning needs a department, and a conflict is explained', async () => {
   await screen.findByRole('option', { name: 'Roads' });
   await userEvent.selectOptions(screen.getByLabelText('Department'), 'd1');
   await screen.findByText('Someone else changed this.');
+});
+
+test('a doubtful complaint says so until an official decides', async () => {
+  const doubtful = { ...detail, doubt: 'a household object' };
+  answers['/api/complaints/c1'] = () => ({ json: doubtful });
+  show(<ComplaintDetailRoute />, '/c1');
+  await screen.findByText('Doubtful');
+  await screen.findByText(/thinks it is a household object/);
+  answers['/api/complaints/c1'] = () => ({ json: { ...doubtful, status: 'verified' } });
+  cleanup();
+  show(<ComplaintDetailRoute />, '/c1');
+  await screen.findByText('PTH-2026-000001');
+  expect(screen.queryByText('Doubtful')).toBeNull();
 });
 
 test('overview shows no numbers while loading and explains a failure', async () => {

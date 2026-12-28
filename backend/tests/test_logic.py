@@ -1,6 +1,7 @@
 """Rules that need no database: tracking, duplicates, severity, workflow, decoding, uploads."""
 
 import io
+import json
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -13,6 +14,7 @@ from app.complaints.severity import SeverityConfig, estimate_severity
 from app.complaints.workflow import TRANSITIONS, transition_error
 from app.core.config import Settings
 from app.ml.detector import decode_rfdetr, decode_yolo, non_max_suppression
+from app.ml.second_look import LABELS, SIDE, judge, square_around
 from app.ml.tracking import Track, metres_between, update_tracks
 from app.services.images import difference_hash, open_image
 
@@ -29,6 +31,27 @@ def test_same_pothole_over_frames_is_one_track():
     tracks, _ = step([], [LEFT], 0)
     tracks, matched = step(tracks, [(0.06, 0.7, 0.22, 0.82)], 1)
     assert len(tracks) == 1 and matched[0].hits == 2
+
+
+def test_second_look_names_what_it_sees_instead():
+    names = ["a pothole", "a deep pothole", "food", "a wall"]
+    sure, doubtful = judge(np.array([30.0, 29, 20, 21]), names, 2), judge(np.array([20.0, 20, 30, 21]), names, 2)
+    assert sure.pothole_score > 0.99 and sure.looks_like == "a wall"
+    assert doubtful.pothole_score < 0.01 and doubtful.looks_like == "food"
+
+
+def test_second_look_square_stays_inside_the_picture():
+    picture = np.zeros((300, 400, 3), np.uint8)
+    for box in [(0, 0, 0.01, 0.01), (0.95, 0.9, 1, 1), (0, 0, 1, 1), (0.4, 0, 0.5, 1)]:
+        assert square_around(picture, box).shape == (SIDE, SIDE, 3)
+
+
+def test_second_look_labels_are_complete():
+    labels = json.loads(LABELS.read_text(encoding="utf-8"))
+    vectors = np.array(labels["vectors"])
+    assert vectors.shape == (len(labels["names"]), 512) and 0 < labels["potholes"] < len(labels["names"])
+    assert np.allclose(np.linalg.norm(vectors, axis=1), 1, atol=1e-3)
+    assert all(("pothole" in n or "hole" in n) for n in labels["names"][: labels["potholes"]])
 
 
 def test_two_potholes_in_one_frame_stay_apart():

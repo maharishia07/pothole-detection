@@ -9,6 +9,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 BACKEND = Path(__file__).resolve().parents[2]
 ROOT = BACKEND.parent
 MODEL = "rfdetr_small_mixed.int8.onnx"
+SECOND_LOOK = "clip_vit_b16_vision.int8.onnx"
+
+
+def weights(name: str) -> Path:
+    """The release copies the models into backend/, because Vercel packs only that folder."""
+    return next((p for p in [BACKEND / "weights" / name] if p.exists()), ROOT / "ml/weights" / name)
 
 
 class Settings(BaseSettings):
@@ -39,11 +45,13 @@ class Settings(BaseSettings):
     max_batch_frames: int = 20
 
     # Detection
-    # The release copies the model into backend/, because Vercel packs only that folder.
-    model_path: Path = next((p for p in [BACKEND / "weights" / MODEL] if p.exists()), ROOT / "ml/weights" / MODEL)
+    model_path: Path = weights(MODEL)
     confidence_threshold: float = Field(0.5, ge=0, le=1)
     nms_iou: float = Field(0.45, ge=0, le=1)
     inference_threads: int = 0  # 0 = let the runtime decide
+    second_look_path: Path = weights(SECOND_LOOK)
+    # A complaint is marked doubtful when the second model believes "pothole" less than this. 0 turns that model off.
+    doubt_below: float = Field(0.2, ge=0, le=1)
 
     # Temporal confirmation
     confirm_hits: int = Field(2, ge=1)
