@@ -111,7 +111,8 @@ def process_frame(user: User, session_id: UUID, frame: Frame, detector: Detector
 
 
 def process_report(user: User, report_id: UUID, pictures: list[bytes], latitude: float, longitude: float, gps_accuracy: float,
-                   located_at: datetime, detector: Detector, second_look: SecondLook | None, send_anyway: bool) -> tuple[dict, list[str]]:
+                   located_at: datetime, detector: Detector, second_look: SecondLook | None, send_anyway: bool,
+                   sent_from: str) -> tuple[dict, list[str]]:
     """Pictures a person sent on purpose, all of one place. That intent stands in for the second sighting.
 
     Nothing is stored unless a complaint comes out of it.
@@ -148,8 +149,8 @@ def process_report(user: User, report_id: UUID, pictures: list[bytes], latitude:
         # A second copy of the same upload waits here, then finds the first one's answer.
         created = db.row(conn, """insert into monitoring_sessions
                 (id, user_id, source_type, device_identifier, session_status, started_at, ended_at, frames_processed)
-            values (:id, :user, 'smartphone', 'website', 'ended', :at, :at, :pictures) on conflict (id) do nothing returning id""",
-                         id=report_id, user=user.id, at=located_at, pictures=len(pictures))
+            values (:id, :user, 'smartphone', :sent_from, 'ended', :at, :at, :pictures) on conflict (id) do nothing returning id""",
+                         id=report_id, user=user.id, sent_from=sent_from, at=located_at, pictures=len(pictures))
         if not created:
             if earlier := earlier_report(conn, user, report_id):
                 return earlier, []

@@ -16,7 +16,7 @@ Interactive documentation with every field: start the API and open `/docs` (swit
 | GET `/api/sessions` | signed in | own recordings |
 | POST `/api/detections/analyze` | signed in | one frame |
 | POST `/api/detections/batch` | signed in | up to 20 frames in 4.5 MB, each with its own answer |
-| POST `/api/reports` | signed in | a photo, or up to 6 pictures of a video, sent on purpose from the website |
+| POST `/api/reports` | signed in | a photo, or up to 6 pictures of a video, sent on purpose from the website or the app |
 | GET `/api/detections/recent` | signed in | own detections; managers see all |
 | GET `/api/complaints` | staff | list with filters, sorting and pages |
 | POST `/api/complaints` | staff | a complaint entered by hand |

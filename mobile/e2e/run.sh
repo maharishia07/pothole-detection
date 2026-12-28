@@ -8,7 +8,7 @@ walk=
 finish() {
   [ -z "$walk" ] || kill "$walk" 2> /dev/null || true # left running, it would hold up the CI step
   adb exec-out screencap -p > out/last.png || true
-  find "$HOME/.maestro/tests" . -name "[1-7]-*.png" -exec cp -n {} out/ \; 2> /dev/null || true
+  find "$HOME/.maestro/tests" . -name "[1-9]-*.png" -exec cp -n {} out/ \; 2> /dev/null || true
   adb logcat -d -s ReactNativeJS:V AndroidRuntime:E ActivityManager:E > out/log.txt || true
 }
 trap finish EXIT
@@ -29,7 +29,7 @@ done
 echo "load after start: $load"
 
 # A drive north through Adyar at 5 m/s, one position a second
-(for i in $(seq 0 900); do
+(for i in $(seq 0 1800); do
   adb emu geo fix 80.2574 "$(awk "BEGIN { printf \"%.6f\", 13.0067 + $i * 0.000045 }")" > /dev/null 2>&1 || true
   sleep 1
 done) > /dev/null 2>&1 &
@@ -57,3 +57,16 @@ check "offline detections kept the time and place of the picture" \
 check "the offline drive has its own start and end" \
   "select count(*) = 1 from monitoring_sessions where source_type = 'vehicle' and session_status = 'ended' and started_at > '$off' and ended_at < '$back'"
 ask "select complaint_number, severity, round(confidence::numeric, 2), latitude, detection_count from complaints order by 1"
+
+# A photo and a short video from the gallery, sent on purpose
+ffmpeg -v error -y -ss 1 -t 5 -i "$RUNNER_TEMP/road.mp4" -c:v libx264 -preset veryfast "$RUNNER_TEMP/clip.mp4"
+ffmpeg -v error -y -ss 2 -i "$RUNNER_TEMP/road.mp4" -frames:v 1 "$RUNNER_TEMP/still.jpg"
+adb push "$RUNNER_TEMP/still.jpg" /sdcard/Pictures/still.jpg
+adb push "$RUNNER_TEMP/clip.mp4" /sdcard/Movies/clip.mp4
+adb shell content call --method scan_volume --uri content://media --arg external_primary
+maestro test 4-report.yaml
+check "the photo and the video arrived, six pictures of the video" \
+  "select array_agg(frames_processed order by started_at) = '{1,6}' from monitoring_sessions where device_identifier = 'phone-app'"
+check "both belong to a complaint on the road that was driven" \
+  "select count(distinct s.id) = 2 and bool_and(d.complaint_id is not null and abs(d.longitude - 80.2574) < 0.0001)
+     from detections d join monitoring_sessions s on s.id = d.session_id where s.device_identifier = 'phone-app'"

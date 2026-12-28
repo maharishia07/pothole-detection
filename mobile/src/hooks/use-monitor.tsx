@@ -34,6 +34,7 @@ export interface Seen {
 }
 
 interface Monitor {
+  userId: string;
   recording: SourceType | null;
   start(source: SourceType): Promise<void>;
   stop(): Promise<void>;
@@ -248,8 +249,8 @@ export function MonitorProvider({ userId, camera, children }: { userId: string; 
   );
 
   const value = useMemo(
-    () => ({ recording, start, stop, blocked, fix, taken, reported, waiting, problem, signedOut, seen, rejected, dismiss }),
-    [recording, start, stop, blocked, fix, taken, reported, waiting, problem, signedOut, seen, rejected, dismiss],
+    () => ({ userId, recording, start, stop, blocked, fix, taken, reported, waiting, problem, signedOut, seen, rejected, dismiss }),
+    [userId, recording, start, stop, blocked, fix, taken, reported, waiting, problem, signedOut, seen, rejected, dismiss],
   );
   return <Context value={value}>{children}</Context>;
 }
