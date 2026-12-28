@@ -1,5 +1,5 @@
-# Releases main after CI passed. Switched off until the repository variable GCP_PROJECT exists (docs/DEPLOYMENT.md).
-# Order: migrate, start the new API without traffic, check it, switch traffic, check again, publish the dashboard.
+# Releases main to Vercel after CI passed. Off until the repository variable VERCEL_PROJECT_ID exists (docs/DEPLOYMENT.md).
+# Order: build, migrate, upload without the public address, check it, give it the address, check again.
 # Migrations must work with the previous release too, because that is what a rollback goes back to.
 name: deploy
 on:
@@ -13,12 +13,11 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   release:
     if: >-
-      vars.GCP_PROJECT != '' && (github.event_name == 'workflow_dispatch' ||
+      vars.VERCEL_PROJECT_ID != '' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
@@ -26,60 +25,51 @@ jobs:
     environment: production
     env:
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-      REGION: ${{ vars.GCP_REGION }}
-      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/road/api:${{ github.event.workflow_run.head_sha || github.sha }}
+      SITE: ${{ vars.DASHBOARD_URL }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SHA }}
-      - uses: google-github-actions/auth@v2
-        with:
-          project_id: ${{ vars.GCP_PROJECT }}
-          workload_identity_provider: ${{ vars.GCP_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER }}
-      - uses: google-github-actions/setup-gcloud@v2
       - uses: supabase/setup-cli@v1
         with: { version: 3.8.0 }
-      - name: Build and store the image
-        run: |
-          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-          docker build -f backend/Dockerfile --build-arg RELEASE="$SHA" -t "$IMAGE" .
-          docker push "$IMAGE"
+      - uses: ./.github/actions/vercel
+        env:
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+      - run: python .github/actions/vercel/check.py
       - name: Migrate the database
         env:
           MIGRATION_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
         run: supabase db push --db-url "$MIGRATION_URL" --yes
-      - name: Start the new release without traffic and check it
-        run: |
-          gcloud run deploy api --region "$REGION" --image "$IMAGE" --no-traffic --tag candidate --quiet
-          url=$(gcloud run services describe api --region "$REGION" --format json | jq -r '.status.traffic[] | select(.tag == "candidate") | .url')
-          curl -sf --retry 20 --retry-delay 3 --retry-all-errors "$url/ready" | jq -e --arg sha "$SHA" '.ready and .release == $sha'
-      - name: Switch traffic, and switch back if it fails
-        run: |
-          old=$(gcloud run services describe api --region "$REGION" --format json | jq -r '[.status.traffic[] | select(.percent > 0)][0].revisionName')
-          gcloud run services update-traffic api --region "$REGION" --to-tags candidate=100 --quiet
-          url=$(gcloud run services describe api --region "$REGION" --format 'value(status.url)')
-          for _ in 1 2 3 4 5 6; do
-            sleep 5
-            if ! curl -sf --max-time 10 "$url/ready" > /dev/null; then
-              echo "::error::The new release failed. Going back to $old."
-              gcloud run services update-traffic api --region "$REGION" --to-revisions "$old=100" --quiet
-              exit 1
-            fi
-          done
-          gcloud run jobs update upkeep --region "$REGION" --image "$IMAGE" --quiet
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
-      - name: Publish the dashboard
-        working-directory: frontend
+      - name: Upload without the public address, and check it
+        id: upload
         env:
-          VITE_API_URL: ${{ vars.API_URL }}
-          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-          VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
-          npm ci
-          npx vite build
-          npx --yes wrangler@4 pages deploy dist --project-name road-desk --branch main --commit-hash "$SHA"
+          url=$(vercel deploy --prebuilt --prod --skip-domain --yes --env RELEASE="$SHA" --env BEHIND_VERCEL=true | grep -oE 'https://[a-z0-9.-]+\.vercel\.app' | tail -1)
+          [ -n "$url" ] || { echo "::error::Vercel gave no address."; exit 1; }
+          curl -sf --retry 20 --retry-delay 3 --retry-all-errors --max-time 60 -H "x-vercel-protection-bypass: $BYPASS" "$url/ready" \
+            | jq -e --arg sha "$SHA" '.ready and .release == $sha'
+          curl -sfo /dev/null --max-time 30 -H "x-vercel-protection-bypass: $BYPASS" "$url/complaints"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Give it the public address, and go back if it fails there
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          URL: ${{ steps.upload.outputs.url }}
+        run: |
+          old=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID?teamId=$VERCEL_ORG_ID" | jq -r '.targets.production.id // empty')
+          vercel promote "$URL" --yes
+          good=0
+          for _ in $(seq 24); do
+            sleep 5
+            if curl -sf --max-time 30 "$SITE/ready" | jq -e --arg sha "$SHA" '.ready and .release == $sha' > /dev/null; then
+              good=$((good + 1)); [ $good -lt 5 ] || exit 0
+            else good=0; fi
+          done
+          echo "::error::The new release failed at its public address."
+          [ -z "$old" ] || vercel rollback "$old" --yes
+          exit 1

@@ -177,6 +177,6 @@ def test_production_refuses_unsafe_settings():
     good = dict(_env_file=None, app_env="production", supabase_url="https://x", supabase_publishable_key="p",
                 supabase_secret_key="s", cors_origins="https://city.example")
     Settings(**good)
-    for bad in ({"supabase_secret_key": ""}, {"cors_origins": "*"}, {"storage_backend": "local"}):
+    for bad in ({"supabase_secret_key": ""}, {"cors_origins": "*"}, {"storage_backend": "local"}, {"behind_vercel": True}):
         with pytest.raises(ValueError):
             Settings(**{**good, **bad})

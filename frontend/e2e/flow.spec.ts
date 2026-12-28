@@ -128,7 +128,11 @@ test('from a road photo to a verified repair', async ({ page, request }) => {
   await expect(page.getByLabel('Timeline').getByText('In progress to Resolved')).toBeVisible();
 
   // After-repair photo: judged by the model, decided by a person
-  await page.getByLabel('Photo after the repair').setInputFiles(join(CLEAN, readdirSync(CLEAN).filter((f) => f.endsWith('.jpg')).sort()[0]!));
+  const repaired = readFileSync(join(CLEAN, readdirSync(CLEAN).filter((f) => f.endsWith('.jpg')).sort()[0]!));
+  // Padded to 6 MB, more than the server accepts: the page must shrink it first
+  await page.getByLabel('Photo after the repair').setInputFiles({
+    name: 'after.jpg', mimeType: 'image/jpeg', buffer: Buffer.concat([repaired, Buffer.alloc(6_000_000 - repaired.length)]),
+  });
   await expect(page.getByText(/A person must|still visible/).first()).toBeVisible();
   await page.screenshot({ path: 'e2e-shots/06-complaint.png', fullPage: true });
   await page.getByRole('button', { name: 'Not repaired, reopen' }).click();

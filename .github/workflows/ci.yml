@@ -130,6 +130,18 @@ jobs:
             frontend/e2e-output
           if-no-files-found: ignore
 
+  # What will be released: packed by Vercel's own tool, then started from exactly those files.
+  vercel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VITE_SUPABASE_URL: https://example.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vercel
+      - run: python .github/actions/vercel/check.py
+
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -201,6 +201,31 @@ def test_wrong_password_and_rate_limit(client, monkeypatch):
     assert answer.status_code == 429 and answer.headers["retry-after"] == "60"
 
 
+def test_sign_in_limit_uses_the_proxy_address_only_behind_vercel(client, monkeypatch, sql):
+    address = f"test-{uuid4()}"
+
+    def tries():
+        client.post("/api/auth/login", json={"email": f"{uuid4()}@example.com", "password": "wrong-password-1"},
+                    headers={"X-Vercel-Forwarded-For": address})
+        return sql("select coalesce(sum(hits), 0) as n from rate_limits where bucket = :b", b=f"auth-ip:{address}")[0]["n"]
+    assert tries() == 0  # without the proxy anyone could write this header
+    monkeypatch.setattr(get_settings(), "behind_vercel", True)
+    assert tries() == 1
+
+
+def test_upkeep_needs_its_secret(client, monkeypatch):
+    def call(secret):
+        return client.get("/api/upkeep", headers={"Authorization": f"Bearer {secret}"}).status_code
+    assert call("") == 401  # no secret is set, so nobody may
+    monkeypatch.setattr(get_settings(), "cron_secret", "a-long-random-text")
+    assert (call("wrong"), call("a-long-random-text")) == (401, 200)
+
+
+def test_every_transaction_has_its_settings(sql):
+    found = sql("select current_setting('statement_timeout') as t, current_setting('timezone') as z, current_setting('search_path') as p")[0]
+    assert (found["t"], found["z"].lower(), found["p"]) == ("15s", "utc", "public, extensions")
+
+
 # --- Authority work ------------------------------------------------------------------------------
 
 def test_status_changes_persist_with_history(drive, authority, department):

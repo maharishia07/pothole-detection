@@ -1,4 +1,4 @@
-# Rollback by hand, a check every half hour, and a nightly database backup. Off until GCP_PROJECT is set.
+# Rollback by hand, a check every half hour, and a nightly database backup. Each is off until its variables are set.
 # GitHub e-mails the owner when a scheduled run fails. It stops schedules after 60 days without a commit.
 name: operations
 on:
@@ -10,72 +10,64 @@ on:
       task:
         type: choice
         options: [check, backup, rollback]
-      revision:
-        description: "Rollback: the revision to go back to. Empty means the one before the current."
-        default: ""
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   check:
-    if: vars.GCP_PROJECT != '' && (github.event.schedule == '*/30 * * * *' || inputs.task == 'check')
+    if: vars.DASHBOARD_URL != '' && (github.event.schedule == '*/30 * * * *' || inputs.task == 'check')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - run: |
-          curl -sf --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 "$API/ready"
-          curl -sfo /dev/null --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 "$DASHBOARD"
+          curl -sf --retry 3 --retry-delay 10 --retry-all-errors --max-time 60 "$SITE/ready"
+          curl -sfo /dev/null --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 "$SITE"
         env:
-          API: ${{ vars.API_URL }}
-          DASHBOARD: ${{ vars.DASHBOARD_URL }}
+          SITE: ${{ vars.DASHBOARD_URL }}
 
   backup:
-    if: vars.GCP_PROJECT != '' && (github.event.schedule == '17 20 * * *' || inputs.task == 'backup')
+    if: vars.BACKUP_REPO != '' && (github.event.schedule == '17 20 * * *' || inputs.task == 'backup')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
+    env:
+      GH_TOKEN: ${{ secrets.BACKUP_TOKEN }}
+      GH_REPO: ${{ vars.BACKUP_REPO }}
     steps:
-      - uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.GCP_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER }}
-      - uses: google-github-actions/setup-gcloud@v2
-      # Straight to a private bucket. Never a GitHub artifact: this repository is public.
+      # To a separate private repository. Never an artifact here: this repository is public.
       - run: |
-          set -o pipefail
-          file="gs://$BUCKET/db-$(date -u +%Y%m%d-%H%M).dump"
-          docker run --rm -e URL postgres:17 sh -c 'pg_dump "$URL" -Fc --no-owner --schema public --schema app --schema auth' \
-            | gcloud storage cp - "$file"
-          size=$(gcloud storage objects describe "$file" --format 'value(size)')
+          [ "$(gh repo view "$GH_REPO" --json isPrivate -q .isPrivate)" = true ] || { echo "::error::The backup repository must be private."; exit 1; }
+          name=db-$(date -u +%Y%m%d-%H%M)
+          docker run --rm -e URL postgres:17 sh -c 'pg_dump "$URL" -Fc --no-owner --schema public --schema app --schema auth' > "$name.dump"
+          size=$(stat -c %s "$name.dump")
           echo "$size bytes"
           [ "$size" -gt 10000 ]
+          gh release create "$name" "$name.dump" --title "$name" --notes ""
+          # Keep 30
+          gh release list --limit 200 --json tagName -q '[.[].tagName | select(startswith("db-"))] | sort | reverse | .[30:] | .[]' \
+            | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
         env:
           URL: ${{ secrets.MIGRATION_DATABASE_URL }}
-          BUCKET: ${{ vars.BACKUP_BUCKET }}
 
   rollback:
-    if: vars.GCP_PROJECT != '' && inputs.task == 'rollback'
+    if: vars.VERCEL_PROJECT_ID != '' && inputs.task == 'rollback'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     environment: production
     concurrency: production
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      SITE: ${{ vars.DASHBOARD_URL }}
     steps:
-      - uses: google-github-actions/auth@v2
-        with:
-          project_id: ${{ vars.GCP_PROJECT }}
-          workload_identity_provider: ${{ vars.GCP_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER }}
-      - uses: google-github-actions/setup-gcloud@v2
       - run: |
-          now=$(gcloud run services describe api --region "$REGION" --format json | jq -r '[.status.traffic[] | select(.percent > 0)][0].revisionName')
-          # Newest first, so the line after the current one is the release before it.
-          to=${REVISION:-$(gcloud run revisions list --service api --region "$REGION" --sort-by '~metadata.creationTimestamp' --format 'value(metadata.name)' | grep -A1 -x "$now" | tail -1)}
-          [ -n "$to" ] && [ "$to" != "$now" ] || { echo "::error::There is no earlier release."; exit 1; }
+          ask() { curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com$1teamId=$VERCEL_ORG_ID"; }
+          now=$(ask "/v9/projects/$VERCEL_PROJECT_ID?" | jq -r .targets.production.id)
+          # The newest release before the current one that has had the public address. The free plan allows only that one.
+          to=$(ask "/v6/deployments?projectId=$VERCEL_PROJECT_ID&target=production&state=READY&limit=50&" | jq -r --arg now "$now" \
+            '(.deployments[] | select(.uid == $now) | .created) as $at | [.deployments[] | select(.created < $at and .readySubstate == "PROMOTED")] | max_by(.created) | .uid // empty')
+          [ -n "$to" ] || { echo "::error::There is no earlier release."; exit 1; }
           echo "From $now to $to"
-          gcloud run services update-traffic api --region "$REGION" --to-revisions "$to=100" --quiet
-          curl -sf --retry 5 --retry-delay 3 --retry-all-errors "$API/ready"
-        env:
-          REGION: ${{ vars.GCP_REGION }}
-          REVISION: ${{ inputs.revision }}
-          API: ${{ vars.API_URL }}
+          npx --yes vercel@69.10.0 rollback "$to" --yes
+          curl -sf --retry 5 --retry-delay 5 --retry-all-errors --max-time 60 "$SITE/ready"
