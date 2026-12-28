@@ -53,7 +53,8 @@ jobs:
           key: rdd2022-india-25-25-${{ hashFiles('ml/evaluation/fetch_eval_set.py') }}
       - run: pip install -r backend/requirements-dev.txt
       - run: test -f ml/evaluation/eval_data/manifest.json || python ml/evaluation/fetch_eval_set.py --out-dir ml/evaluation/eval_data --country India --potholes 25 --clean 25
-      - run: pytest tests/test_model.py -rs
+      - run: sh ml/weights/fetch_second_look.sh
+      - run: pytest tests/test_model.py -rs -s
         working-directory: backend
       - run: python ml/evaluation/measure.py --data ml/evaluation/eval_data --out results/india && cat results/india.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
@@ -107,6 +108,7 @@ jobs:
           alongside: cd frontend && npm ci && npx playwright install --with-deps chromium
       - run: npx vite build
         working-directory: frontend
+      - run: sh ml/weights/fetch_second_look.sh
       - name: Start the API and the dashboard
         run: |
           (cd backend && nohup uvicorn app.main:app --port 8000 > /tmp/api.log 2>&1 &)
@@ -147,6 +149,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - run: sh ml/weights/fetch_second_look.sh
       - run: docker build -f backend/Dockerfile --build-arg RELEASE=${{ github.sha }} -t api .
       - name: It starts, loads the model, and says it is not ready without a database
         run: |

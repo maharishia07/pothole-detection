@@ -12,6 +12,7 @@ import pytest
 from PIL import Image
 
 from app.ml.detector import Detection
+from app.ml.second_look import Look
 
 BOX = (0.3, 0.6, 0.6, 0.8)
 
@@ -25,6 +26,14 @@ class ScriptedDetector:
 
     def detect(self, image, threshold=None):
         return [Detection(b, self.confidence) for b in self.boxes]
+
+
+class ScriptedSecondLook:
+    def __init__(self):
+        self.answer = Look(0.9, "a manhole cover on a road")
+
+    def look(self, image, found):
+        return [self.answer] * len(found)
 
 
 def picture(seed=None) -> bytes:
@@ -43,7 +52,7 @@ def client():
     from app.main import create_app
 
     app = create_app()
-    app.state.detector = ScriptedDetector()
+    app.state.detector, app.state.second_look = ScriptedDetector(), ScriptedSecondLook()
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
 
@@ -52,6 +61,13 @@ def client():
 def detector(client):
     client.app.state.detector = ScriptedDetector()
     return client.app.state.detector
+
+
+@pytest.fixture
+def second_look(client):
+    client.app.state.second_look = ScriptedSecondLook()
+    yield client.app.state.second_look
+    client.app.state.second_look = ScriptedSecondLook()
 
 
 @pytest.fixture(scope="session")

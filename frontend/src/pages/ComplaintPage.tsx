@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useDepartments } from '../components/FilterBar';
-import { Dialog, Empty, Loaded, Photo, SeverityTag, StatusTag, useToast } from '../components/ui';
+import { Dialog, DoubtTag, Empty, isDoubtful, Loaded, Photo, SeverityTag, StatusTag, useToast } from '../components/ui';
 import { api, ApiError } from '../services/api';
 import { coordinates, percent, place, severityLabel, statusLabel, when } from '../services/format';
 import { shrink } from '../services/photo';
@@ -48,7 +48,11 @@ function Detail({ c, manager }: { c: ComplaintDetail; manager: boolean }) {
         <h1 className="text-2xl font-extrabold">{c.complaint_number}</h1>
         <SeverityTag severity={c.severity} />
         <StatusTag status={c.status} />
+        {isDoubtful(c) && <DoubtTag />}
       </header>
+      {isDoubtful(c) && (
+        <p className="panel mb-4 p-4 text-sm">This may not be a pothole. A second model thinks it is {c.doubt}. Check the photo before verifying.</p>
+      )}
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
         <div className="grid content-start gap-4">
           <Section title="Evidence">

@@ -25,6 +25,31 @@ By photo: 18 of 25 with potholes were flagged, and 0 of 25 clean ones.
 
 What would help most: labelled photos from the roads where it will be used, both with and without potholes.
 
+## Second look
+
+The detector has only seen roads, so a cup or a bag can look like a pothole to it. CLIP (ViT-B/16, MIT, 87 MB) looks at each
+detected spot and compares it with the descriptions in `backend/app/ml/second_look_labels.json`. When it gives the pothole
+descriptions less than 0.2 (`DOUBT_BELOW`; 0 turns it off), the complaint is still made but marked **doubtful**, with what it
+may be instead. Staff decide.
+
+Measured on 28 Dec 2026 on a laptop with the same two model files, detector confidence 0.5:
+
+| Spots marked by the detector | Marked | Still believed |
+|---|---:|---:|
+| Real potholes (35 photos) | 28 | 26 |
+| Random scenes and textures (204 photos) | 7 | 2 |
+| Wrong spots on road photos | 9 | 7 |
+
+And by photo: cups 5 marked, 0 believed (80 photos); plastic bags 1 and 0 (40); buckets and bowls 7 and 1 (80).
+
+- The 0.2 was chosen on the photos of the first table, so expect somewhat worse. The cup, bag and bowl photos came later.
+- **It does not separate patches, shadows and stains from potholes.** That needs our own labelled road photos.
+- It is not the detector's job: a pothole the detector misses stays missed.
+
+The file is fetched by `ml/weights/fetch_second_look.sh`, which checks its checksum. The label vectors are the unit-length
+`text_embeds` of `text_model_quantized.onnx` from the same model page, for "a photo of " followed by each name. To change a
+description, compute its vector the same way and measure again.
+
 ## Measuring again
 
 CI measures the model on every push. By hand:
