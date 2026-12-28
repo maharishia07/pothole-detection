@@ -14,6 +14,7 @@ export default function Shell({ me }: { me: Me }) {
     ['/map', 'Map'],
     ['/complaints', 'Complaints'],
     ['/analytics', 'Analytics'],
+    ['/report', 'Report'],
     ...(me.role === 'super_admin' ? [['/admin', 'People'] as [string, string]] : []),
   ];
   return (

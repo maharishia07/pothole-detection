@@ -51,7 +51,7 @@ function Detail({ c, manager }: { c: ComplaintDetail; manager: boolean }) {
         {isDoubtful(c) && <DoubtTag />}
       </header>
       {isDoubtful(c) && (
-        <p className="panel mb-4 p-4 text-sm">This may not be a pothole. A second model thinks it is {c.doubt}. Check the photo before verifying.</p>
+        <p className="panel mb-4 p-4 text-sm">This may not be a pothole. {c.doubt === 'not recognised' ? 'A person sent it, but the models saw none.' : `A second model thinks it is ${c.doubt}.`} Check the photo before verifying.</p>
       )}
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
         <div className="grid content-start gap-4">
@@ -59,7 +59,7 @@ function Detail({ c, manager }: { c: ComplaintDetail; manager: boolean }) {
             <div className="grid gap-3 sm:grid-cols-2">
               <figure>
                 <Photo src={c.annotated_image_url} alt="Photo with the detected pothole marked" />
-                <figcaption className="mt-1 text-sm text-quiet">Marked by the model</figcaption>
+                <figcaption className="mt-1 text-sm text-quiet">{c.doubt === 'not recognised' ? 'The model marked nothing' : 'Marked by the model'}</figcaption>
               </figure>
               <figure>
                 <Photo src={c.image_url} alt="Original photo of the road" />

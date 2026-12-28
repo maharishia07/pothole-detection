@@ -12,6 +12,7 @@ const MapPage = lazy(() => import('./pages/MapPage'));
 const Complaints = lazy(() => import('./pages/Complaints'));
 const ComplaintPage = lazy(() => import('./pages/ComplaintPage'));
 const Analytics = lazy(() => import('./pages/Analytics'));
+const Report = lazy(() => import('./pages/Report'));
 const Admin = lazy(() => import('./pages/Admin'));
 
 export default function App() {
@@ -40,12 +41,16 @@ function SignedIn({ userId }: { userId: string }) {
     <Loaded query={me}>
       {(user) =>
         user.role === 'monitoring_user' ? (
-          <main className="mx-auto max-w-md p-8">
-            <h1 className="text-xl font-bold">This dashboard is for authority staff</h1>
-            <p className="my-3 text-sm">Your account is ready, and can report potholes from the phone app. If you work for the municipality, ask your administrator for access.</p>
-            <button className="btn" onClick={() => void supabase.auth.signOut()}>
-              Sign out
-            </button>
+          <main>
+            <Suspense fallback={<Empty>Loading…</Empty>}>
+              <Report staff={false} />
+            </Suspense>
+            <footer className="mx-auto max-w-lg p-4">
+              <p className="mb-3 text-sm text-quiet">The dashboard is for authority staff. If you work for the municipality, ask your administrator for access.</p>
+              <button className="btn" onClick={() => void supabase.auth.signOut()}>
+                Sign out
+              </button>
+            </footer>
           </main>
         ) : (
           <Suspense fallback={<Empty>Loading…</Empty>}>
@@ -56,6 +61,7 @@ function SignedIn({ userId }: { userId: string }) {
                 <Route path="complaints" element={<Complaints />} />
                 <Route path="complaints/:id" element={<ComplaintPage me={user} />} />
                 <Route path="analytics" element={<Analytics />} />
+                <Route path="report" element={<Report staff />} />
                 {user.role === 'super_admin' && <Route path="admin" element={<Admin me={user} />} />}
                 <Route
                   path="*"

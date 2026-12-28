@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import analytics, auth, complaints, misc, monitoring, verification
+from app.api import analytics, auth, complaints, misc, monitoring, reports, verification
 from app.core.config import Settings, get_settings
 from app.core.observability import add_request_logging, log, set_up_logging
 from app.ml.second_look import ClipSecondLook, SecondLook
@@ -58,7 +58,7 @@ def create_app() -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
                        allow_methods=["GET", "POST", "PATCH"], allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
                        expose_headers=["X-Request-ID", "Retry-After"])
-    for module in (auth, monitoring, complaints, verification, analytics, misc):
+    for module in (auth, monitoring, reports, complaints, verification, analytics, misc):
         app.include_router(module.router)
     return app
 

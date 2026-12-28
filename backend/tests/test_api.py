@@ -100,6 +100,42 @@ def test_close_up_on_foot_is_reported(make_person, detector, second_look, author
     assert Drive(person, source="smartphone").send().json()["status"] == "no_pothole"
 
 
+def send_report(person, place, count=1, **data):
+    fields = {"report_id": str(uuid4()), "latitude": place[0], "longitude": place[1], "gps_accuracy": 8, **data}
+    return person.post("/api/reports", data=fields, files=[("images", ("f.jpg", picture(), "image/jpeg")) for _ in range(count)])
+
+
+def test_uploaded_picture_is_reported_at_once_and_only_once(drive, make_person, authority):
+    person, place, report_id = make_person(), (drive.lat, drive.lng), str(uuid4())
+    first = send_report(person, place, 3, report_id=report_id).json()
+    assert first["status"] == "reported" and first["reports"][0]["is_new"]
+    assert send_report(person, place, 3, report_id=report_id).json() == first, "a repeated upload changes nothing"
+    assert send_report(make_person(), place, report_id=report_id).status_code == 409
+    c = authority.get(f"/api/complaints/{first['reports'][0]['complaint_id']}").json()
+    assert c["detection_count"] == 1 and c["doubt"] is None and c["image_url"] and c["annotated_image_url"]
+    # The same pothole seen from the phone app joins it.
+    assert drive.report()["complaint_id"] == c["id"]
+
+
+def test_upload_the_models_do_not_recognise(drive, detector, make_person, authority, sql):
+    detector.boxes = []
+    person, place, report_id = make_person(), (drive.lat, drive.lng), str(uuid4())
+    assert send_report(person, place, report_id=report_id).json()["status"] == "no_pothole"
+    assert sql("select count(*) as n from monitoring_sessions where id = :i", i=report_id)[0]["n"] == 0
+    sent = send_report(person, place, report_id=report_id, send_anyway="true").json()
+    c = authority.get(f"/api/complaints/{sent['reports'][0]['complaint_id']}").json()
+    assert (c["doubt"], c["confidence"], c["severity"], c["status"]) == ("not recognised", 0, "medium", "pending")
+
+
+def test_bad_uploads_are_refused(drive, client, make_person):
+    person, place = make_person(), (drive.lat, drive.lng)
+    assert "30 m is needed" in send_report(person, place, gps_accuracy=80).json()["detail"]
+    assert send_report(person, place, 7).status_code == 422
+    assert send_report(person, (0, 0)).status_code == 422
+    assert send_report(person, (95, 0)).status_code == 422
+    assert client.post("/api/reports").status_code == 401
+
+
 def test_without_a_second_look_nothing_is_doubted(drive, second_look, client, authority):
     client.app.state.second_look = None
     assert authority.get(f"/api/complaints/{drive.report()['complaint_id']}").json()["doubt"] is None

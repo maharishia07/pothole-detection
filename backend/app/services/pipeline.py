@@ -22,6 +22,8 @@ from app.services.storage import get_storage
 DEDUPE_LOCK = 727402
 # Stored as the model version of what the second model found by itself
 CLOSE_UP, CLOSE_UP_NO_OUTLINE = "clip-close-up", "clip-close-up-no-outline"
+# A person sent the picture although the models saw nothing in it
+BY_PERSON, NOT_RECOGNISED = "sent-by-a-person", "not recognised"
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,62 @@ def process_frame(user: User, session_id: UUID, frame: Frame, detector: Detector
     return result, [r["complaint_id"] for r in reports if r["needs_address"]]
 
 
+def process_report(user: User, report_id: UUID, pictures: list[bytes], latitude: float, longitude: float, gps_accuracy: float,
+                   detector: Detector, second_look: SecondLook | None, send_anyway: bool) -> tuple[dict, list[str]]:
+    """Pictures a person sent on purpose, all of one place. That intent stands in for the second sighting.
+
+    Nothing is stored unless a complaint comes out of it.
+    """
+    s, now = get_settings(), datetime.now(UTC)
+    frame = Frame(report_id, now, latitude, longitude, gps_accuracy, now, b"")
+    if problem := location_problem(frame, s):
+        raise HTTPException(422, problem)
+    with db.transaction() as conn:
+        if earlier := earlier_report(conn, user, report_id):
+            return earlier, []
+
+    opened = [images.open_image(p) for p in pictures]
+    image, found, looks, version = opened[0], [], [], detector.version
+    for candidate in opened:
+        boxes, seen_by = detector.detect(candidate), detector.version
+        opinions: list[Look | None] = [None] * len(boxes)
+        if second_look and boxes:
+            opinions = second_look.look(candidate, boxes)
+        elif second_look:
+            boxes, opinions, seen_by = find_close_up(candidate, detector, second_look, s)
+        if boxes and (not found or boxes[0].confidence > found[0].confidence):
+            image, found, looks, version = candidate, boxes, opinions, seen_by
+    if not found:
+        if not send_anyway:
+            return answer("no_pothole", None, []), []
+        found, looks, version = [Detection((0.0, 0.0, 1.0, 1.0), 0.0)], [None], BY_PERSON
+
+    path = f"detections/{report_id}/{report_id}"
+    get_storage().save(f"{path}.jpg", images.to_jpeg(image))
+    get_storage().save(f"{path}-boxes.jpg", images.to_jpeg(image if version == BY_PERSON else images.annotate(image, found)))
+    with db.transaction() as conn:
+        # A second copy of the same upload waits here, then finds the first one's answer.
+        created = db.row(conn, """insert into monitoring_sessions
+                (id, user_id, source_type, device_identifier, session_status, started_at, ended_at, frames_processed)
+            values (:id, :user, 'smartphone', 'website', 'ended', :now, :now, :pictures) on conflict (id) do nothing returning id""",
+                         id=report_id, user=user.id, now=now, pictures=len(pictures))
+        if not created:
+            if earlier := earlier_report(conn, user, report_id):
+                return earlier, []
+            raise HTTPException(409, "Use a new report id.")
+        session = load_session(conn, user, report_id, frame, lock=True)
+        reports = record(conn, session, frame, image, found, looks, version, s.model_copy(update={"confirm_hits": 1}))
+        result = answer("reported", None, found, reports)
+        db.run(conn, "insert into processed_frames (session_id, client_frame_id, result) values (:s, :s, cast(:r as jsonb))",
+               s=report_id, r=db.to_json(result))
+    return result, [r["complaint_id"] for r in reports if r["needs_address"]]
+
+
+def earlier_report(conn: Connection, user: User, report_id: UUID) -> dict | None:
+    return db.scalar(conn, """select f.result from processed_frames f join monitoring_sessions s on s.id = f.session_id
+        where f.session_id = :id and f.client_frame_id = :id and s.user_id = :user""", id=report_id, user=user.id)
+
+
 def find_close_up(image, detector: Detector, second_look: SecondLook, s: Settings) -> tuple[list[Detection], list[Look | None], str]:
     """A pothole that fills the picture, which the detector does not recognise."""
     look, view = second_look.close_up(image)
@@ -188,7 +246,11 @@ def report_track(conn: Connection, session: dict, track: Track, s: Settings) -> 
     best = db.row(conn, """
         select *, min(detected_at) over () as first_at, max(detected_at) over () as last_at
         from detections where track_id = :id order by confidence desc, gps_accuracy, detected_at limit 1""", id=track.id)
-    if best["model_version"] == CLOSE_UP_NO_OUTLINE:
+    by_person = best["model_version"] == BY_PERSON
+    if by_person:
+        severity = Severity("medium", s.severity_medium_score, [
+            "A person sent this picture. The models saw no pothole in it.", "Medium until an official sets it."])
+    elif best["model_version"] == CLOSE_UP_NO_OUTLINE:
         severity = Severity("medium", s.severity_medium_score, [
             "The picture shows a pothole, but not where its edges are, so its size is unknown.",
             f"Model confidence is {best['confidence']:.0%}.", "Medium until an official sets it."])
@@ -198,7 +260,7 @@ def report_track(conn: Connection, session: dict, track: Track, s: Settings) -> 
 
     # Judged on the picture staff will see: the most confident one.
     score = best["pothole_score"]
-    doubt = best["looks_like"] if score is not None and score < s.doubt_below else None
+    doubt = NOT_RECOGNISED if by_person else best["looks_like"] if score is not None and score < s.doubt_below else None
 
     # Two phones passing at the same moment must not both decide "this is new".
     db.run(conn, "select pg_advisory_xact_lock(:key)", key=DEDUPE_LOCK)
@@ -235,9 +297,12 @@ def create_complaint(conn: Connection, session: dict, best: dict, severity, doub
                        confidence=best["confidence"], doubt=doubt, image_url=best["image_url"], annotated=boxes_path(best["image_url"]),
                        image_hash=best["image_hash"], source_type=session["source_type"],
                        first_at=best["first_at"], last_at=best["last_at"])
-    add_history(conn, complaint["id"], "status", new="pending", remarks="Created automatically from a confirmed detection.")
+    add_history(conn, complaint["id"], "status", new="pending",
+                remarks="Sent by a person. The models saw no pothole in the picture." if doubt == NOT_RECOGNISED
+                else "Created automatically from a confirmed detection.")
     if doubt:
-        notify(conn, complaint["id"], "new_complaint", f"{complaint['complaint_number']}: doubtful, it may be {doubt}.")
+        notify(conn, complaint["id"], "new_complaint", f"{complaint['complaint_number']}: doubtful, "
+               + ("no pothole was recognised." if doubt == NOT_RECOGNISED else f"it may be {doubt}."))
         return complaint
     high = severity.level == "high"
     notify(conn, complaint["id"], "high_severity" if high else "new_complaint",

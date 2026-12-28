@@ -8,6 +8,7 @@ import ComplaintPage from './pages/ComplaintPage';
 import Complaints from './pages/Complaints';
 import Login from './pages/Login';
 import Overview from './pages/Overview';
+import Report from './pages/Report';
 import { supabase } from './services/api';
 import { ago, dayEnd, dayStart, markerStyle, place } from './services/format';
 import type { Complaint, ComplaintDetail, Me } from './types';
@@ -141,6 +142,46 @@ test('a doubtful complaint says so until an official decides', async () => {
   show(<ComplaintDetailRoute />, '/c1');
   await screen.findByText('PTH-2026-000001');
   expect(screen.queryByText('Doubtful')).toBeNull();
+});
+
+function phone(accuracy: number | null) {
+  const watchPosition = (found: (p: unknown) => void, failed: (e: unknown) => void) => {
+    setTimeout(() => (accuracy === null ? failed({ code: 1, PERMISSION_DENIED: 1 }) : found({ coords: { latitude: 13, longitude: 80, accuracy } })));
+    return 1;
+  };
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { geolocation: { watchPosition, clearWatch: () => {} } }));
+  URL.createObjectURL = () => 'blob:x';
+  URL.revokeObjectURL = () => {};
+}
+const photo = (age = 0) => new File(['x'], 'road.jpg', { type: 'image/jpeg', lastModified: Date.now() - age });
+
+test('an unrecognised photo can still be sent, as the same report', async () => {
+  phone(8);
+  const sent: FormData[] = [];
+  vi.stubGlobal('fetch', async (_url: URL, init: RequestInit) => {
+    sent.push(init.body as FormData);
+    const anyway = sent.at(-1)!.get('send_anyway') === 'true';
+    const reports = anyway ? [{ complaint_id: 'c1', complaint_number: 'PTH-2026-000009', severity: 'medium', is_new: true }] : [];
+    return new Response(JSON.stringify({ status: anyway ? 'reported' : 'no_pothole', reports }));
+  });
+  show(<Report staff />);
+  await userEvent.upload(screen.getByLabelText('Take a photo'), photo());
+  await userEvent.click(await screen.findByRole('button', { name: 'Send report' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Send to staff anyway' }));
+  await screen.findByText('PTH-2026-000009');
+  expect(sent[0]!.get('report_id')).toBe(sent[1]!.get('report_id'));
+  expect([sent[0]!.get('latitude'), sent[0]!.get('gps_accuracy')]).toEqual(['13', '8']);
+});
+
+test('an old photo needs a promise, and a refused location is explained', async () => {
+  phone(null);
+  show(<Report staff={false} />);
+  await userEvent.upload(screen.getByLabelText('Choose a file'), photo(3_600_000));
+  const send = (await screen.findByRole('button', { name: 'Send report' })) as HTMLButtonElement;
+  expect(send.disabled).toBe(true);
+  await userEvent.click(screen.getByRole('checkbox'));
+  await userEvent.click(send);
+  await screen.findByText(/Allow this site to use your location/);
 });
 
 test('overview shows no numbers while loading and explains a failure', async () => {
