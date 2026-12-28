@@ -46,6 +46,7 @@ export default function Login() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (creating && password.length < 10) return setError('Use at least 10 characters for the password.');
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -91,7 +92,6 @@ export default function Login() {
           <input
             type="password"
             required
-            minLength={creating ? 10 : undefined}
             maxLength={72}
             autoComplete={creating ? 'new-password' : 'current-password'}
             aria-describedby={creating ? 'password-rule' : undefined}

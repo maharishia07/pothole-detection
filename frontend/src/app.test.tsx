@@ -76,7 +76,8 @@ test('sign-up sends the name, then asks to confirm the e-mail', async () => {
   await userEvent.type(screen.getByLabelText('E-mail'), 'asha@example.com');
   await userEvent.type(screen.getByLabelText('Password'), 'short');
   await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
-  expect(calls).toEqual([]); // too short, so nothing is sent
+  expect((await screen.findByRole('alert')).textContent).toContain('at least 10');
+  expect(calls).toEqual([]);
   await userEvent.type(screen.getByLabelText('Password'), '-but-now-long');
   await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
   expect((await screen.findByRole('status')).textContent).toContain('Open the link');
