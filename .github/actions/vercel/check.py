@@ -27,15 +27,11 @@ size = sum(f.stat().st_size for f in target.rglob("*") if f.is_file()) / 1e6
 print(f"API: {size:.0f} MB of {LIMIT_MB}")
 assert size < LIMIT_MB, "too large for Vercel"
 assert (out / "web/static/index.html").exists(), "the dashboard is missing"
-libraries = next(Path("backend/.vercel/python").rglob("site-packages"))
-sizes = {p.name: sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) / 1e6 for p in libraries.iterdir() if p.is_dir()}
-print("libraries:", ", ".join(f"{n} {s:.0f}" for n, s in sorted(sizes.items(), key=lambda x: -x[1])[:12]), f"- all {sum(sizes.values()):.0f} MB")
 for f in Path(".vercel/output").rglob("*.json"):
     text = f.read_text()
     print(f, "bom1" in text, "/api/upkeep" in text)
-print(sorted({n.split("/")[1] for n in json.loads((packed / ".vc-config.json").read_text())["filePathMap"] if n.startswith("_") and "/" in n}))
 
-env = {"PATH": os.environ["PATH"], "PYTHONPATH": f"_vendor:{libraries.resolve()}", "PYTHONNOUSERSITE": "1", "HOME": str(target)}
+env = {"PATH": os.environ["PATH"], "PYTHONPATH": "_vendor", "PYTHONNOUSERSITE": "1", "HOME": str(target)}
 speed = """
 import time, resource, numpy as np
 from app.core.config import get_settings
