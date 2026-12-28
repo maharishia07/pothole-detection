@@ -41,6 +41,18 @@ def test_two_frames_make_one_complaint_with_everything_saved(drive, authority):
     assert [(h["new_status"], h["updated_by_name"]) for h in history] == [("pending", "System")]
 
 
+def test_first_and_last_seen_come_from_all_pictures_not_the_best_one(drive, detector, authority):
+    detector.confidence = 0.6
+    first = drive.info()
+    drive.send(first)
+    detector.confidence = 0.9
+    last = drive.info()
+    c = authority.get(f"/api/complaints/{drive.send(last).json()['reports'][0]['complaint_id']}").json()
+    assert c["confidence"] == pytest.approx(0.9)
+    assert [datetime.fromisoformat(c[k]) for k in ("first_detected_at", "last_detected_at")] == [
+        datetime.fromisoformat(i["captured_at"]) for i in (first, last)]
+
+
 def test_one_sighting_or_poor_gps_makes_no_complaint(drive, sql):
     assert drive.send().json()["status"] == "candidate"
     for bad in ({"accuracy": 80}, {"gps_age": 60}):
@@ -69,6 +81,23 @@ def test_doubtful_spot_is_reported_but_marked(drive, second_look, make_person, a
         second_look.answer = answer
         Drive(make_person(), (drive.lat, drive.lng)).report()
         assert authority.get(path).json()["doubt"] is None
+
+
+def test_close_up_on_foot_is_reported(make_person, detector, second_look, authority):
+    detector.boxes, second_look.whole = [], Look(0.8, "a wall")
+    person = make_person()
+    assert Drive(person).send().json()["status"] == "no_pothole", "from a vehicle the detector decides alone"
+
+    c = authority.get(f"/api/complaints/{Drive(person, source='smartphone').report()['complaint_id']}").json()
+    assert c["severity"] == "medium" and "size is unknown" in c["severity_reasons"][0]
+    assert c["confidence"] == pytest.approx(0.8) and c["doubt"] is None
+
+    detector.faint_boxes = [(0.45, 0.45, 0.5, 0.5)]
+    c = authority.get(f"/api/complaints/{Drive(person, source='smartphone').report()['complaint_id']}").json()
+    assert c["severity"] == "low" and c["detections"][0]["bounding_box"] == pytest.approx([0.45, 0.45, 0.5, 0.5])
+
+    second_look.whole = Look(0.4, "a wall")
+    assert Drive(person, source="smartphone").send().json()["status"] == "no_pothole"
 
 
 def test_without_a_second_look_nothing_is_doubted(drive, second_look, client, authority):

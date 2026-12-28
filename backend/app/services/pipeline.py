@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import Connection
 
 from app.complaints.matching import Candidate, choose_match, hash_similarity
-from app.complaints.severity import SeverityConfig, estimate_severity
+from app.complaints.severity import Severity, SeverityConfig, estimate_severity
 from app.core import db
 from app.core.config import Settings, get_settings
 from app.core.security import User
@@ -20,6 +20,8 @@ from app.services.events import add_history, notify
 from app.services.storage import get_storage
 
 DEDUPE_LOCK = 727402
+# Stored as the model version of what the second model found by itself
+CLOSE_UP, CLOSE_UP_NO_OUTLINE = "clip-close-up", "clip-close-up-no-outline"
 
 
 @dataclass(frozen=True)
@@ -72,12 +74,15 @@ def process_frame(user: User, session_id: UUID, frame: Frame, detector: Detector
         if hash_similarity(session["last_frame_hash"], frame_hash) >= limit:
             return answer("duplicate_frame", "Same picture as the last one.", []), []
 
-    found = detector.detect(image)
+    found, version = detector.detect(image), detector.version
     problem = location_problem(frame, settings)
     looks: list[Look | None] = [None] * len(found)
-    if found and not problem:
-        if second_look:
+    if second_look and not problem:
+        if found:
             looks = second_look.look(image, found)
+        elif session["source_type"] == "smartphone":
+            found, looks, version = find_close_up(image, detector, second_look, settings)
+    if found and not problem:
         # Before the transaction, so no database lock waits on the network.
         path = f"detections/{session_id}/{frame.client_frame_id}"
         get_storage().save(f"{path}.jpg", images.to_jpeg(image))
@@ -94,13 +99,24 @@ def process_frame(user: User, session_id: UUID, frame: Frame, detector: Detector
         elif not found:
             result = answer("no_pothole", problem, [])
         else:
-            reports = record(conn, session, frame, image, found, looks, detector.version, settings)
+            reports = record(conn, session, frame, image, found, looks, version, settings)
             result = answer("reported" if reports else "candidate", None, found, reports)
         db.run(conn, "update monitoring_sessions set frames_processed = frames_processed + 1, last_frame_hash = :hash where id = :id",
                id=session_id, hash=frame_hash)
         db.run(conn, "insert into processed_frames (session_id, client_frame_id, result) values (:s, :f, cast(:r as jsonb))",
                s=session_id, f=frame.client_frame_id, r=db.to_json(result))
     return result, [r["complaint_id"] for r in reports if r["needs_address"]]
+
+
+def find_close_up(image, detector: Detector, second_look: SecondLook, s: Settings) -> tuple[list[Detection], list[Look | None], str]:
+    """A pothole that fills the picture, which the detector does not recognise."""
+    look, view = second_look.close_up(image)
+    if look.pothole_score < s.close_up_score:
+        return [], [], detector.version
+    score = round(look.pothole_score, 4)
+    if outlines := detector.detect(image, s.close_up_outline):
+        return [Detection(outlines[0].box, score)], [look], CLOSE_UP
+    return [Detection(view, score)], [look], CLOSE_UP_NO_OUTLINE
 
 
 def answer(status: str, message: str | None, found: list[Detection], reports: list[dict] | None = None) -> dict:
@@ -169,9 +185,16 @@ def record(conn: Connection, session: dict, frame: Frame, image, found: list[Det
 
 def report_track(conn: Connection, session: dict, track: Track, s: Settings) -> dict:
     """Turn a confirmed track into a new complaint, or add it to the one it matches."""
-    best = db.row(conn, "select * from detections where track_id = :id order by confidence desc, gps_accuracy limit 1", id=track.id)
-    severity = estimate_severity(tuple(best["bounding_box"]), best["confidence"], SeverityConfig(
-        s.severity_medium_score, s.severity_high_score, s.severity_full_area, s.severity_full_width))
+    best = db.row(conn, """
+        select *, min(detected_at) over () as first_at, max(detected_at) over () as last_at
+        from detections where track_id = :id order by confidence desc, gps_accuracy, detected_at limit 1""", id=track.id)
+    if best["model_version"] == CLOSE_UP_NO_OUTLINE:
+        severity = Severity("medium", s.severity_medium_score, [
+            "The picture shows a pothole, but not where its edges are, so its size is unknown.",
+            f"Model confidence is {best['confidence']:.0%}.", "Medium until an official sets it."])
+    else:
+        severity = estimate_severity(tuple(best["bounding_box"]), best["confidence"], SeverityConfig(
+            s.severity_medium_score, s.severity_high_score, s.severity_full_area, s.severity_full_width))
 
     # Judged on the picture staff will see: the most confident one.
     score = best["pothole_score"]
@@ -205,12 +228,13 @@ def create_complaint(conn: Connection, session: dict, best: dict, severity, doub
         insert into complaints (latitude, longitude, gps_accuracy, severity, severity_score, severity_reasons, confidence, doubt,
           image_url, annotated_image_url, image_hash, source_type, first_detected_at, last_detected_at)
         values (:latitude, :longitude, :gps_accuracy, :severity, :score, cast(:reasons as jsonb), :confidence, :doubt,
-          :image_url, :annotated, :image_hash, :source_type, :at, :at)
+          :image_url, :annotated, :image_hash, :source_type, :first_at, :last_at)
         returning id, complaint_number, severity""",
                        latitude=best["latitude"], longitude=best["longitude"], gps_accuracy=best["gps_accuracy"],
                        severity=severity.level, score=severity.score, reasons=db.to_json(severity.reasons),
                        confidence=best["confidence"], doubt=doubt, image_url=best["image_url"], annotated=boxes_path(best["image_url"]),
-                       image_hash=best["image_hash"], source_type=session["source_type"], at=best["detected_at"])
+                       image_hash=best["image_hash"], source_type=session["source_type"],
+                       first_at=best["first_at"], last_at=best["last_at"])
     add_history(conn, complaint["id"], "status", new="pending", remarks="Created automatically from a confirmed detection.")
     if doubt:
         notify(conn, complaint["id"], "new_complaint", f"{complaint['complaint_number']}: doubtful, it may be {doubt}.")
@@ -235,7 +259,8 @@ def add_to_complaint(conn: Connection, complaint_id: str, best: dict, severity, 
     place = best if better_fix else old
     complaint = db.row(conn, """
         update complaints set detection_count = detection_count + 1,
-          first_detected_at = least(first_detected_at, :at), last_detected_at = greatest(last_detected_at, :at),
+          first_detected_at = least(first_detected_at, :first_at),
+          last_detected_at = greatest(last_detected_at, :last_at),
           severity = :severity, severity_score = :score, severity_reasons = cast(:reasons as jsonb),
           confidence = :confidence, doubt = :doubt, image_url = :image_url, annotated_image_url = :annotated, image_hash = :image_hash,
           latitude = :latitude, longitude = :longitude, gps_accuracy = :gps_accuracy,
@@ -244,7 +269,7 @@ def add_to_complaint(conn: Connection, complaint_id: str, best: dict, severity, 
           resolved_at = case when :reopen then null else resolved_at end,
           reopen_count = reopen_count + case when :reopen then 1 else 0 end
         where id = :id returning id, complaint_number, severity, assigned_department_id""",
-                       id=complaint_id, at=best["detected_at"], reopen=reopen, moved=better_fix,
+                       id=complaint_id, first_at=best["first_at"], last_at=best["last_at"], reopen=reopen, moved=better_fix,
                        severity=severity.level if worse else old["severity"],
                        score=severity.score if worse else old["severity_score"],
                        reasons=db.to_json(severity.reasons if worse else old["severity_reasons"]),

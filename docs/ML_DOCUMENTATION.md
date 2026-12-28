@@ -46,6 +46,25 @@ And by photo: cups 5 marked, 0 believed (80 photos); plastic bags 1 and 0 (40); 
 - **It does not separate patches, shadows and stains from potholes.** That needs our own labelled road photos.
 - It is not the detector's job: a pothole the detector misses stays missed.
 
+### Close-ups on foot
+
+The detector learned from dashboard cameras. Held close to a pothole, or sideways, a phone gives pictures it rarely
+recognises. So in *On foot* mode, when it finds nothing, CLIP judges the middle square of the picture and that square enlarged
+twice. At 0.6 or more (`CLOSE_UP_SCORE`; 2 turns it off) the picture counts as a pothole. Two pictures are still needed.
+
+Measured on 28 Dec 2026 with 41 web photos of potholes, shown on a simulated screen:
+
+| The phone's picture | Detector at 0.5 | CLIP at 0.5 |
+|---|---:|---:|
+| Photo fills the width | 22 | 37 (without the enlarged view) |
+| Photo fills half the width | 19 | 40 |
+| Phone sideways | 5 | 25 (without the enlarged view) |
+
+At 0.6 the photos themselves gave 47 of 50, and no false alarm on 32 Chennai streets, 25 Indian roads, 60 cups and bags, 45
+scenes and 45 textures. CI repeats this on a sample at 0.6. In a vehicle it stays off: it finds none of the small, distant
+potholes of a dashboard picture. When not even a weak detector box (0.1) shows where the pothole is, its size is
+unknown and the severity is *medium*.
+
 The file is fetched by `ml/weights/fetch_second_look.sh`, which checks its checksum. The label vectors are the unit-length
 `text_embeds` of `text_model_quantized.onnx` from the same model page, for "a photo of " followed by each name. To change a
 description, compute its vector the same way and measure again.

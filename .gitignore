@@ -15,6 +15,7 @@ supabase/.temp/
 ml/datasets/*
 !ml/datasets/.gitkeep
 ml/evaluation/eval_data/
+ml/evaluation/close_ups/
 ml/runs/
 backend/weights/
 .vercel/
