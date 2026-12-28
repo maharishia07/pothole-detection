@@ -1,0 +1,42 @@
+# Builds Road Watch for a real Android phone, talking to the live site. For trying it out: the app is signed with the
+# test key every Expo project has, so it cannot go to the Play Store.
+name: phone-app
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/phone-app.yml"]
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      EXPO_PUBLIC_API_URL: ${{ vars.DASHBOARD_URL }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+      EXPO_PUBLIC_CAPTCHA_URL: ${{ vars.TURNSTILE_SITE_KEY && format('{0}/captcha.html?key={1}', vars.DASHBOARD_URL, vars.TURNSTILE_SITE_KEY) || '' }}
+    steps:
+      - run: test -n "$EXPO_PUBLIC_API_URL" -a -n "$EXPO_PUBLIC_SUPABASE_URL" -a -n "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        working-directory: mobile
+        run: |
+          npm ci
+          npx expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --console=plain -q
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/road-watch.apk"
+      - name: Check that it points at the live site and is signed
+        run: |
+          cd "$RUNNER_TEMP" && ls -lh road-watch.apk
+          unzip -p road-watch.apk assets/index.android.bundle > bundle
+          grep -qaF "${EXPO_PUBLIC_API_URL#https://}" bundle
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs road-watch.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: road-watch, path: "${{ runner.temp }}/road-watch.apk", if-no-files-found: error, retention-days: 30 }
