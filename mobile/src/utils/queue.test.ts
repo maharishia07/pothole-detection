@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { blockedBy, fixFor, isParked, MAX_WAITING, type Fix } from './capture.ts';
+import { Drafts } from './drafts.ts';
 import { Queue, type Db, type QueuedFrame } from './queue.ts';
 import { HttpError, syncQueue, type Server } from './sync.ts';
 
@@ -163,4 +164,20 @@ test('a parked vehicle stops taking pictures; a person standing still does not',
   assert.equal(isParked('smartphone', fix(), fix()), false);
   assert.equal(isParked('vehicle', fix({ speed: 8 }), fix()), false);
   assert.equal(isParked('vehicle', fix({ latitude: 13.0001 }), fix()), false);
+});
+
+test('a photo keeps its first place until it is sent, and only its owner sees it', async () => {
+  const drafts = new Drafts(database());
+  await drafts.open();
+  const draft = (id: string, user_id: string, at: number) => ({ id, user_id, pictures: [`${id}-1`, `${id}-2`], added_at: new Date(at).toISOString(), place: null });
+  await drafts.add(draft('a', 'u1', T0));
+  await drafts.add(draft('b', 'u1', T0 + 1));
+  await drafts.add(draft('c', 'u2', T0));
+  const there = { latitude: 13, longitude: 80, accuracy: 8, at: new Date(T0).toISOString() };
+  await drafts.locate('a', there);
+  await drafts.locate('a', { ...there, latitude: 14 });
+  const mine = await drafts.of('u1');
+  assert.deepEqual(mine.map((d) => [d.id, d.place]), [['b', null], ['a', there]]);
+  await drafts.remove('b');
+  assert.deepEqual((await drafts.pictures()).sort(), ['a-1', 'a-2', 'c-1', 'c-2']);
 });

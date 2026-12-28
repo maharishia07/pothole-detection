@@ -1,0 +1,47 @@
+appId: app.roadwatch.mobile
+---
+- launchApp: { stopApp: true, clearState: false }
+- extendedWaitUntil: { visible: "Photo or video", timeout: 60000 }
+- tapOn: "Photo or video"
+- tapOn: "Choose a file"
+- tapOn: "Photo taken on.*"
+- extendedWaitUntil: { visible: "This picture has no location yet.*", timeout: 30000 }
+- takeScreenshot: out/5-photo-without-place
+- tapOn: "This picture has no location yet.*"
+- scrollUntilVisible: { element: "Save my location", direction: DOWN }
+- tapOn: "Save my location"
+- extendedWaitUntil: { visible: "Location saved.*", timeout: 60000 }
+- scrollUntilVisible: { element: "Send report", direction: DOWN }
+- takeScreenshot: out/6-photo-waiting
+# Closed and opened again: the report must still be there, with its place
+- stopApp
+- launchApp: { clearState: false }
+- extendedWaitUntil: { visible: "Photo or video", timeout: 60000 }
+- tapOn: "Photo or video"
+- scrollUntilVisible: { element: "Send report", direction: DOWN }
+- tapOn: "Send report"
+- extendedWaitUntil: { visible: "(Reported as|Already known|No pothole was recognised).*", timeout: 60000 }
+- runFlow:
+    when: { visible: "No pothole was recognised.*" }
+    commands:
+      - scrollUntilVisible: { element: "Send to staff anyway", direction: DOWN }
+      - tapOn: "Send to staff anyway"
+- extendedWaitUntil: { visible: "(Reported as|Already known).*PTH-.*", timeout: 60000 }
+- takeScreenshot: out/7-photo-sent
+
+- tapOn: "Choose a file"
+- tapOn: "Video taken on.*"
+- extendedWaitUntil: { visible: "6 pictures from the video will be checked.", timeout: 60000 }
+- tapOn: "This picture has no location yet.*"
+- scrollUntilVisible: { element: "Save my location", direction: DOWN }
+- tapOn: "Save my location"
+- extendedWaitUntil: { visible: "Location saved.*", timeout: 60000 }
+- scrollUntilVisible: { element: "Send report", direction: DOWN }
+- tapOn: "Send report"
+- extendedWaitUntil: { visible: "(Reported as|Already known|No pothole was recognised).*", timeout: 90000 }
+- runFlow:
+    when: { visible: "No pothole was recognised.*" }
+    commands:
+      - scrollUntilVisible: { element: "Send to staff anyway", direction: DOWN }
+      - tapOn: "Send to staff anyway"
+- extendedWaitUntil: { visible: "(Reported as|Already known).*PTH-.*", timeout: 60000 }

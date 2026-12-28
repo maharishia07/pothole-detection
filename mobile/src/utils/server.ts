@@ -1,8 +1,9 @@
 import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { File } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
+import type { Draft } from './drafts';
 import type { QueuedFrame } from './queue';
-import { HttpError, type Server } from './sync';
+import { HttpError, type Report, type Server } from './sync';
 
 const API = process.env.EXPO_PUBLIC_API_URL ?? '';
 
@@ -65,6 +66,25 @@ export const server: Server = {
     return request('/api/detections/batch', { method: 'POST', body: form }, 90_000);
   },
 };
+
+/** Only a draft with a place can be sent; the place is the one saved with the picture. */
+export async function sendReport(draft: Draft, anyway: boolean): Promise<{ status: 'reported' | 'no_pothole'; reports: Report[] }> {
+  if (!draft.place) throw new Error('This picture has no location yet.');
+  const form = new FormData();
+  form.append('report_id', draft.id);
+  form.append('latitude', String(draft.place.latitude));
+  form.append('longitude', String(draft.place.longitude));
+  form.append('gps_accuracy', String(draft.place.accuracy));
+  form.append('located_at', draft.place.at);
+  form.append('send_anyway', String(anyway));
+  form.append('sent_from', 'phone-app');
+  for (const [n, uri] of draft.pictures.entries()) {
+    const photo = new File(uri);
+    if (!photo.exists) throw new Error('The picture is no longer on this phone.');
+    form.append('images', photo, `${n}.jpg`);
+  }
+  return request('/api/reports', { method: 'POST', body: form }, 90_000);
+}
 
 const info = (f: QueuedFrame) => ({
   client_frame_id: f.id,

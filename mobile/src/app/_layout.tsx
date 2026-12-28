@@ -23,6 +23,7 @@ export default function Layout() {
     >
       <Stack.Protected guard={!!userId}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="report" options={{ title: 'Photo or video' }} />
         <Stack.Screen name="reports" options={{ title: 'My reports' }} />
       </Stack.Protected>
       <Stack.Protected guard={!userId}>

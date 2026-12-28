@@ -118,6 +118,7 @@ function Recorder() {
           </>
         )}
         <Button big busy={busy} kind={m.recording ? 'stop' : 'main'} title={m.recording ? 'Stop' : 'Start recording'} onPress={toggle} />
+        {!m.recording && <Button title="Photo or video" disabled={busy} onPress={() => router.push('/report')} />}
       </View>
     </SafeAreaView>
   );
