@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     max_image_bytes: int = 4 * 1024 * 1024  # Vercel refuses requests above 4.5 MB
     max_image_pixels: int = 25_000_000
     max_batch_frames: int = 20
+    max_report_images: int = 6  # sent on purpose from the website, all of one place
 
     # Detection
     model_path: Path = weights(MODEL)
@@ -92,6 +93,7 @@ class Settings(BaseSettings):
     rate_auth_per_min: int = 10
     rate_frames_per_min: int = 120
     rate_write_per_min: int = 60
+    rate_reports_per_min: int = 10
     rate_read_per_min: int = 240
 
     @property

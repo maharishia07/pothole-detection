@@ -32,7 +32,7 @@ export interface Complaint extends MapPoint {
   severity_reasons: string[];
   severity_source: 'estimated' | 'manual';
   confidence: number;
-  /** What a second model thinks the spot is instead of a pothole; null when it has no doubt. */
+  /** What a second model thinks it is instead of a pothole, 'not recognised' when a person sent it anyway, or null. */
   doubt: string | null;
   image_url: string | null;
   annotated_image_url: string | null;
@@ -47,6 +47,12 @@ export interface Complaint extends MapPoint {
   updated_at: string;
   resolution_image_url: string | null;
   resolved_at: string | null;
+}
+
+/** What the server says about an uploaded photo or video. */
+export interface ReportAnswer {
+  status: 'reported' | 'no_pothole';
+  reports: { complaint_id: string; complaint_number: string; severity: Severity; is_new: boolean }[];
 }
 
 export interface Detection {

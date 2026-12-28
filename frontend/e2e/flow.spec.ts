@@ -148,7 +148,7 @@ test('from a road photo to a verified repair', async ({ page, request }) => {
 
   // Phone width: nothing may be wider than the screen
   await page.setViewportSize({ width: 390, height: 800 });
-  for (const [path, name] of [['/', '09-phone-overview'], ['/map', '10-phone-map'], ['/complaints', '11-phone-complaints'], ['/analytics', '13-phone-analytics'], ['/admin', '14-phone-people'], [`/complaints/${first.complaint_id}`, '12-phone-complaint']]) {
+  for (const [path, name] of [['/', '09-phone-overview'], ['/map', '10-phone-map'], ['/complaints', '11-phone-complaints'], ['/analytics', '13-phone-analytics'], ['/report', '17-phone-report'], ['/admin', '14-phone-people'], [`/complaints/${first.complaint_id}`, '12-phone-complaint']]) {
     await page.goto(path!);
     await page.waitForTimeout(1500);
     await shot(page, name!);
@@ -166,12 +166,67 @@ test('someone who signs up on the web is kept out of the dashboard', async ({ pa
   await page.getByLabel('Password').fill(PASSWORD);
   await shot(page, '15-sign-up');
   await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByText('This dashboard is for authority staff')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Report a pothole' })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   await page.goto('/complaints');
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText('This dashboard is for authority staff')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Report a pothole' })).toBeVisible();
+});
+
+test('a photo and a video from the website become a complaint', async ({ page, context, request }) => {
+  const { email } = await person(request, 'monitoring_user');
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 12.9, longitude: 80.1, accuracy: 9 });
+  const refused: string[] = [];
+  page.on('console', (m) => /content security policy|permissions policy/i.test(m.text()) && refused.push(m.text()));
+  await page.goto('/');
+  await page.getByLabel('E-mail').fill(email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  const photos = readdirSync(PHOTOS).filter((f) => f.endsWith('.jpg')).sort().map((f) => join(PHOTOS, f));
+  let used = '';
+  for (used of photos) {
+    await page.getByLabel('Choose a file').setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: readFileSync(used) });
+    await page.getByRole('button', { name: 'Send report' }).click();
+    const reported = page.getByText(/Reported as PTH-/);
+    await expect(reported.or(page.getByText('No pothole was recognised'))).toBeVisible();
+    if (await reported.isVisible()) break;
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete report' }).click();
+  }
+  await expect(page.getByText(/Reported as PTH-/)).toBeVisible();
+  await shot(page, '16-report');
+
+  // A real video of the same photo, recorded by the browser itself
+  const video = await page.evaluate(async (jpeg) => {
+    const picture = new Image();
+    picture.src = `data:image/jpeg;base64,${jpeg}`;
+    await picture.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: picture.width, height: picture.height });
+    const recorder = new MediaRecorder(canvas.captureStream(10), { videoBitsPerSecond: 8_000_000 });
+    const parts: Blob[] = [];
+    recorder.ondataavailable = (e) => parts.push(e.data);
+    const drawing = setInterval(() => canvas.getContext('2d')!.drawImage(picture, 0, 0), 50);
+    recorder.start();
+    await new Promise((done) => setTimeout(done, 2500));
+    await new Promise((done) => ((recorder.onstop = done), recorder.stop()));
+    clearInterval(drawing);
+    return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+  }, readFileSync(used).toString('base64'));
+  await page.getByLabel('Choose a file').setInputFiles({ name: 'v.webm', mimeType: 'video/webm', buffer: Buffer.from(video) });
+  await expect(page.getByText('6 pictures from the video will be checked.')).toBeVisible();
+  await expect(page.getByText(/Location saved/)).toBeVisible();
+  await shot(page, '18-report-waiting');
+
+  // Sent later, after closing the page and from 100 km away: it still belongs to the place where it was taken
+  await context.setGeolocation({ latitude: 13.8, longitude: 80.1, accuracy: 9 });
+  await page.reload();
+  await expect(page.getByText('6 pictures from the video will be checked.')).toBeVisible();
+  await page.getByRole('button', { name: 'Send report' }).click();
+  await expect(page.getByText(/Already known. Your picture was added to PTH-/)).toBeVisible();
+  expect(refused).toEqual([]);
 });

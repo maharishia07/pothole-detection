@@ -11,6 +11,7 @@ export function securityHeaders(env: Record<string, string>): Record<string, str
     'style-src': "'self' 'unsafe-inline'",
     'font-src': "'self'",
     'img-src': `'self' data: blob: https://tile.openstreetmap.org ${supabase}${env.VITE_API_URL ? ` ${api}` : ''}`,
+    'media-src': 'blob:', // the Report page takes pictures from a chosen video
     'connect-src': `${api} ${supabase} ${supabase.replace(/^http/, 'ws')}`,
     'frame-src': turnstile,
     'form-action': "'self'",
@@ -23,6 +24,6 @@ export function securityHeaders(env: Record<string, string>): Record<string, str
     'X-Content-Type-Options': 'nosniff',
     // The map tile server refuses requests that do not say which site they come from.
     'Referrer-Policy': 'strict-origin-when-cross-origin',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self)',
   };
 }
