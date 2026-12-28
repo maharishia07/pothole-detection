@@ -23,7 +23,10 @@ appId: app.roadwatch.mobile
 - tapOn: "While using the app"
 - extendedWaitUntil: { visible: "Start recording", timeout: 20000 }
 - takeScreenshot: out/3-ready
+# GPS is found before recording, so that pictures start at once
+- extendedWaitUntil: { visible: "Not recording · GPS.*", timeout: 40000 }
 - tapOn: "Start recording"
+- extendedWaitUntil: { visible: "Pictures: [1-9]\\d*", timeout: 15000 }
 - extendedWaitUntil: { visible: "Recording.*", timeout: 40000 }
 - extendedWaitUntil: { visible: "Pictures: ([5-9]|\\d\\d+)", timeout: 60000 }
 - takeScreenshot: out/4-recording

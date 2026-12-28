@@ -26,11 +26,13 @@ export function fixFor(fixes: Fix[], at: number): Fix | null {
 /** Why no picture can be taken right now, in words for the driver, or null. */
 export function blockedBy(fix: Fix | null, waiting: number): string | null {
   if (waiting >= MAX_WAITING) return 'The phone is holding too many pictures. Connect to the internet to send them.';
-  if (!fix) return 'Waiting for GPS';
+  if (!fix) return 'Waiting for GPS. Go outdoors if this takes long.';
   if (fix.mocked) return 'A fake location app is on. Turn it off to report.';
   if (fix.accuracy > MAX_ACCURACY_M) return `GPS is weak (${Math.round(fix.accuracy)} m). Waiting for a better position.`;
   return null;
 }
+
+export const PARKED = 'Standing still. Pictures start again when the vehicle moves.';
 
 /** A parked vehicle would send the same road again and again. On foot, people do stand still to show a pothole. */
 export function isParked(source: SourceType, fix: Fix, last: Fix | null): boolean {

@@ -9,12 +9,13 @@ import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AppState } from 'react-native';
-import { blockedBy, fixFor, isParked, type Fix } from '../utils/capture';
+import { blockedBy, fixFor, isParked, PARKED, type Fix } from '../utils/capture';
 import { Queue, type QueuedFrame, type RejectedFrame, type SourceType } from '../utils/queue';
 import { server } from '../utils/server';
 import { syncQueue, type Detection, type FrameResult, type Report } from '../utils/sync';
 
 const PICTURE_EVERY_MS = 1_000;
+const GPS_AGAIN_MS = 3_000;
 const photos = new Directory(Paths.document, 'frames');
 const queue = new Queue(SQLite.openDatabaseSync('queue.db'));
 const opened = (async () => {
@@ -35,6 +36,8 @@ export interface Seen {
 
 interface Monitor {
   userId: string;
+  /** Keeps GPS on while the recording screen is open, so the first picture need not wait for it. Nothing is saved. */
+  setReady(open: boolean): void;
   recording: SourceType | null;
   start(source: SourceType): Promise<void>;
   stop(): Promise<void>;
@@ -58,6 +61,7 @@ export const CameraContext = createContext<RefObject<CameraView | null> | null>(
 
 export function MonitorProvider({ userId, camera, children }: { userId: string; camera: RefObject<CameraView | null>; children: ReactNode }) {
   const [recording, setRecording] = useState<SourceType | null>(null);
+  const [ready, setReady] = useState(false);
   const [blocked, setBlocked] = useState<string | null>(null);
   const [fix, setFix] = useState<Fix | null>(null);
   const [taken, setTaken] = useState(0);
@@ -142,36 +146,55 @@ export function MonitorProvider({ userId, camera, children }: { userId: string; 
 
   // ---- recording ----
   const fixes = useRef<Fix[]>([]);
+  const gpsProblem = useRef<string | null>(null);
+  const listening = ready || !!recording;
   useEffect(() => {
-    if (!recording) return;
+    if (!listening) return;
+    let again: ReturnType<typeof setTimeout> | undefined;
     let watch: Location.LocationSubscription | undefined;
     let over = false;
-    Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 500, distanceInterval: 0 },
-      ({ coords, timestamp, mocked }) => {
-        const next: Fix = {
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-          accuracy: coords.accuracy ?? Infinity,
-          at: timestamp,
-          speed: coords.speed,
-          mocked: mocked ?? false,
-        };
-        fixes.current = [...fixes.current.slice(-19), next];
-        setFix(next);
-      },
-      (reason) => setBlocked(`GPS problem: ${reason}`),
-    ).then(
-      (w) => (over ? w.remove() : (watch = w)),
-      () => setBlocked('Turn on location on this phone.'),
-    );
+    const failed = (problem: string) => {
+      if (over) return;
+      gpsProblem.current = problem;
+      watch?.remove();
+      watch = undefined;
+      clearTimeout(again);
+      again = setTimeout(() => listen(false), GPS_AGAIN_MS); // the person may turn location on meanwhile
+    };
+    // Android asks to turn location on. Once is enough: a repeated question would only annoy.
+    const listen = (ask: boolean) => {
+      watch?.remove();
+      Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 500, distanceInterval: 0, mayShowUserSettingsDialog: ask },
+        ({ coords, timestamp, mocked }) => {
+          const next: Fix = {
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            accuracy: coords.accuracy ?? Infinity,
+            at: timestamp,
+            speed: coords.speed,
+            mocked: mocked ?? false,
+          };
+          gpsProblem.current = null;
+          fixes.current = [...fixes.current.slice(-19), next];
+          setFix(next);
+        },
+        (reason) => failed(`GPS problem: ${reason}`),
+      ).then(
+        (w) => (over ? w.remove() : (watch = w)),
+        () => failed('Turn on location on this phone.'),
+      );
+    };
+    listen(true);
     return () => {
       over = true;
+      clearTimeout(again);
       watch?.remove();
+      gpsProblem.current = null;
       fixes.current = [];
       setFix(null);
     };
-  }, [recording]);
+  }, [listening]);
 
   useEffect(() => {
     if (!recording) return;
@@ -182,8 +205,9 @@ export function MonitorProvider({ userId, camera, children }: { userId: string; 
       try {
         const now = fixFor(fixes.current, began);
         const reason = blockedBy(now, waitingNow.current);
-        setBlocked(reason);
-        if (AppState.currentState === 'active' && camera.current && now && !reason && !isParked(recording, now, last)) {
+        const parked = !!now && isParked(recording, now, last);
+        setBlocked((!now && gpsProblem.current) || reason || (parked ? PARKED : null));
+        if (AppState.currentState === 'active' && camera.current && now && !reason && !parked) {
           const picture = await camera.current.takePictureAsync({ quality: 0.8, shutterSound: false });
           // By now a position measured nearer to the shutter may have arrived.
           const at = fixFor(fixes.current, began) ?? now;
@@ -202,7 +226,7 @@ export function MonitorProvider({ userId, camera, children }: { userId: string; 
       }
       if (!over) timer = setTimeout(tick, Math.max(100, PICTURE_EVERY_MS - (Date.now() - began)));
     };
-    let timer = setTimeout(tick, 500);
+    let timer = setTimeout(tick, 0);
     return () => {
       over = true;
       clearTimeout(timer);
@@ -224,7 +248,7 @@ export function MonitorProvider({ userId, camera, children }: { userId: string; 
       session.current = id;
       setTaken(0);
       setReported(0);
-      setBlocked('Waiting for GPS');
+      setBlocked(null); // the first look, right after this, says what is missing
       setRecording(source);
     },
     [userId],
@@ -249,7 +273,7 @@ export function MonitorProvider({ userId, camera, children }: { userId: string; 
   );
 
   const value = useMemo(
-    () => ({ userId, recording, start, stop, blocked, fix, taken, reported, waiting, problem, signedOut, seen, rejected, dismiss }),
+    () => ({ userId, setReady, recording, start, stop, blocked, fix, taken, reported, waiting, problem, signedOut, seen, rejected, dismiss }),
     [userId, recording, start, stop, blocked, fix, taken, reported, waiting, problem, signedOut, seen, rejected, dismiss],
   );
   return <Context value={value}>{children}</Context>;
