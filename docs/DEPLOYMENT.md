@@ -1,8 +1,7 @@
 # Deployment
 
-**State on 28 Dec 2026:** the release workflow is written for Vercel. CI builds the package with Vercel's own tool and starts
-the API from it, but nothing has been released yet, because no accounts are connected. Releases stay off until the
-repository variable `VERCEL_PROJECT_ID` exists.
+**State on 28 Dec 2026:** live at https://pothole-road-desk.vercel.app, first released that day. The checks in step 7, a
+rollback, backups and the robot check have not been done on the live site yet.
 
 | Part | Host | Cost for a pilot |
 |---|---|---|
@@ -31,16 +30,19 @@ Two Vercel features used here are still marked beta: *services* (dashboard and A
 **1. Supabase.** Create a project in **Mumbai (ap-south-1)**, the region set for the API in `vercel.ts`. Note the project URL,
 publishable key, secret key, and two connection strings: *transaction pooler* (port 6543) for the API and *session pooler*
 (port 5432) for migrations and backups. Keep e-mail confirmation on. The first release creates the tables.
+Set Authentication → URL Configuration → Site URL to the dashboard's address. Supabase's own mail sender is only for trying
+things out: it writes to members of the Supabase organization only, a few times an hour. For public sign-up, enter your own
+mail server under Authentication → Emails → SMTP Settings.
 
 **2. Vercel.** In a terminal in this folder: `npx vercel login`, then `npx vercel link` and choose a new project named
-`road-desk`. Do not connect the Git repository. The file `.vercel/project.json` then holds `orgId` and `projectId`.
+`pothole-road-desk`. Do not connect the Git repository. The file `.vercel/project.json` then holds `orgId` and `projectId`.
 In the project's settings on vercel.com:
 
 - Environment Variables, *Production* only, marked *Sensitive*:
   `DATABASE_URL` (transaction pooler, with `postgresql://` replaced by `postgresql+psycopg://`), `SUPABASE_SECRET_KEY`,
   `CRON_SECRET` (a random text of 32 characters)
 - Environment Variables, not secret: `APP_ENV` = `production`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
-  `CORS_ORIGINS` = `https://road-desk.vercel.app` (your real address), `VERCEL_SUPPORT_LARGE_FUNCTIONS` = `1`
+  `CORS_ORIGINS` = `https://pothole-road-desk.vercel.app` (your real address), `VERCEL_SUPPORT_LARGE_FUNCTIONS` = `1`
 - Functions → Region: Mumbai (bom1)
 - Deployment Protection: keep *Standard Protection*, and add a *Protection Bypass for Automation* secret
 - Account Settings → Tokens: create a token for the releases
@@ -61,7 +63,8 @@ repository with *Contents: read and write*.
 
 Then run *deploy* once by hand: Actions → deploy → Run workflow.
 
-**6. The first super admin.** Supabase → Authentication → Users → Add user, then in the SQL editor:
+**6. The first super admin.** Sign up on the website, or Supabase → Authentication → Users → Add user. Then
+ in the SQL editor:
 `update public.users set role = 'super_admin' where email = 'you@example.com';`
 
 **7. Check after the first release,** because these cannot be tested without the real host:
@@ -101,5 +104,5 @@ Local network or test: set the three `EXPO_PUBLIC_` values in `mobile/.env`, con
 run `npx expo run:android --variant release` in `mobile/` (needs Android Studio). Without Android Studio, use Expo's build
 service: `npx eas-cli@latest build --platform android --profile preview`.
 
-With the robot check on, also set `EXPO_PUBLIC_CAPTCHA_URL=https://road-desk.vercel.app/captcha.html?key=<site key>`.
+With the robot check on, also set `EXPO_PUBLIC_CAPTCHA_URL=https://pothole-road-desk.vercel.app/captcha.html?key=<site key>`.
 A Play Store release needs your own signing key and a privacy policy, since the app records photos and location.

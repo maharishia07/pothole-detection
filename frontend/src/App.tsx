@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, Route, Routes } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { Empty, Loaded } from './components/ui';
 import Shell from './layouts/Shell';
 import Login from './pages/Login';
@@ -16,6 +16,7 @@ const Admin = lazy(() => import('./pages/Admin'));
 
 export default function App() {
   const client = useQueryClient();
+  const { pathname } = useLocation();
   const [userId, setUserId] = useState<string | null | undefined>(undefined); // undefined = not known yet
 
   useEffect(() => {
@@ -29,6 +30,7 @@ export default function App() {
 
   if (userId === undefined) return <Empty>Loading…</Empty>;
   if (userId === null) return <Login />;
+  if (pathname === '/signup') return <Navigate to="/" replace />; // or signing out would lead back to sign-up
   return <SignedIn userId={userId} />;
 }
 
@@ -40,7 +42,7 @@ function SignedIn({ userId }: { userId: string }) {
         user.role === 'monitoring_user' ? (
           <main className="mx-auto max-w-md p-8">
             <h1 className="text-xl font-bold">This dashboard is for authority staff</h1>
-            <p className="my-3 text-sm">Your account can report potholes from the phone app. If you work for the municipality, ask your administrator for access.</p>
+            <p className="my-3 text-sm">Your account is ready, and can report potholes from the phone app. If you work for the municipality, ask your administrator for access.</p>
             <button className="btn" onClick={() => void supabase.auth.signOut()}>
               Sign out
             </button>
