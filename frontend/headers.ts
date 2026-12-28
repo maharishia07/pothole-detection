@@ -1,6 +1,7 @@
-/** Security headers of the dashboard: used by `vite preview` (so CI tests them) and written to dist/_headers for the host. */
+/** Security headers of the dashboard: used by `vite preview` (so CI tests them) and by vercel.ts. */
 export function securityHeaders(env: Record<string, string>): Record<string, string> {
-  const api = new URL(env.VITE_API_URL || 'http://localhost:8000').origin;
+  // On Vercel the API has the dashboard's own address
+  const api = env.VITE_API_URL ? new URL(env.VITE_API_URL).origin : "'self'";
   const supabase = new URL(env.VITE_SUPABASE_URL || 'http://localhost:54321').origin;
   const turnstile = 'https://challenges.cloudflare.com';
   const policy = {
@@ -9,7 +10,7 @@ export function securityHeaders(env: Record<string, string>): Record<string, str
     // Map pins and charts set inline styles; scripts stay strict.
     'style-src': "'self' 'unsafe-inline'",
     'font-src': "'self'",
-    'img-src': `'self' data: blob: https://tile.openstreetmap.org ${supabase} ${api}`,
+    'img-src': `'self' data: blob: https://tile.openstreetmap.org ${supabase}${env.VITE_API_URL ? ` ${api}` : ''}`,
     'connect-src': `${api} ${supabase} ${supabase.replace(/^http/, 'ws')}`,
     'frame-src': turnstile,
     'form-action': "'self'",

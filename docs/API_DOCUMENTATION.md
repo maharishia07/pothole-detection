@@ -15,7 +15,7 @@ Interactive documentation with every field: start the API and open `/docs` (swit
 | POST `/api/sessions/start` · `/stop` | signed in | begin and end a recording; the phone chooses the id |
 | GET `/api/sessions` | signed in | own recordings |
 | POST `/api/detections/analyze` | signed in | one frame |
-| POST `/api/detections/batch` | signed in | up to 20 frames, each with its own answer |
+| POST `/api/detections/batch` | signed in | up to 20 frames in 4.5 MB, each with its own answer |
 | GET `/api/detections/recent` | signed in | own detections; managers see all |
 | GET `/api/complaints` | staff | list with filters, sorting and pages |
 | POST `/api/complaints` | staff | a complaint entered by hand |
@@ -30,6 +30,7 @@ Interactive documentation with every field: start the API and open `/docs` (swit
 | GET, POST `/api/departments` | staff, super admin | departments |
 | GET `/api/users`, PATCH `/api/users/{id}` | super admin | roles and access |
 | GET `/health` · `/ready` | anyone | alive · database and model work |
+| GET `/api/upkeep` | Vercel, with `CRON_SECRET` | daily clean-up, and addresses that failed |
 
 *Staff* are officers, authorities and super admins. *Managers* are authorities and super admins.
 

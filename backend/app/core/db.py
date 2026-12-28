@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from typing import Any
 
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, event, text
 
 from app.core.config import get_settings
 
@@ -15,7 +15,7 @@ from app.core.config import get_settings
 @lru_cache
 def get_engine() -> Engine:
     settings = get_settings()
-    return create_engine(
+    engine = create_engine(
         settings.database_url,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_pool_size,
@@ -23,9 +23,15 @@ def get_engine() -> Engine:
         pool_recycle=300,
         pool_timeout=10,
         # prepare_threshold=None: Supabase's transaction pooler does not support prepared statements.
-        connect_args={"prepare_threshold": None, "connect_timeout": 10,
-                      "options": "-c statement_timeout=15000 -c timezone=utc -c search_path=public,extensions"},
+        connect_args={"prepare_threshold": None, "connect_timeout": 10},
     )
+
+    # Set in each transaction: that pooler may hand every transaction a different connection.
+    @event.listens_for(engine, "begin")
+    def set_up(conn: Connection) -> None:
+        conn.exec_driver_sql("set local statement_timeout = 15000; set local timezone = 'utc'; set local search_path = public, extensions")
+
+    return engine
 
 
 @contextmanager

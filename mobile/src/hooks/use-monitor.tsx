@@ -2,6 +2,7 @@
 import type { CameraView } from 'expo-camera';
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as Location from 'expo-location';
 import * as Network from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
@@ -182,11 +183,11 @@ export function MonitorProvider({ userId, camera, children }: { userId: string; 
         const reason = blockedBy(now, waitingNow.current);
         setBlocked(reason);
         if (AppState.currentState === 'active' && camera.current && now && !reason && !isParked(recording, now, last)) {
-          const picture = await camera.current.takePictureAsync({ quality: 0.6, shutterSound: false });
+          const picture = await camera.current.takePictureAsync({ quality: 0.8, shutterSound: false });
           // By now a position measured nearer to the shutter may have arrived.
           const at = fixFor(fixes.current, began) ?? now;
           if (!over && session.current && picture?.uri) {
-            await save(session.current, picture.uri, began, at);
+            await save(session.current, await shrink(picture), began, at);
             last = at;
             setTaken((n) => n + 1);
             waitingNow.current++;
@@ -254,6 +255,15 @@ export function MonitorProvider({ userId, camera, children }: { userId: string; 
 }
 
 /** The photo goes to permanent storage first; the queue never points at a file that is not there. */
+/** The server keeps 1600 pixels at most, and refuses requests above 4.5 MB. A smaller picture also saves mobile data. */
+async function shrink({ uri, width, height }: { uri: string; width: number; height: number }): Promise<string> {
+  const work = ImageManipulator.manipulate(uri);
+  if (Math.max(width, height) > 1600) work.resize(width > height ? { width: 1600 } : { height: 1600 });
+  const small = await (await work.renderAsync()).saveAsync({ compress: 0.6, format: SaveFormat.JPEG });
+  forget(uri);
+  return small.uri;
+}
+
 async function save(sessionId: string, uri: string, at: number, fix: Fix) {
   const id = randomUUID();
   const photo = new File(photos, `${id}.jpg`);

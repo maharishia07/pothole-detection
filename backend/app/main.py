@@ -9,7 +9,7 @@ from app.api import analytics, auth, complaints, misc, monitoring, verification
 from app.core.config import get_settings
 from app.core.observability import add_request_logging, log, set_up_logging
 
-MAX_BODY = 64 * 1024 * 1024
+MAX_BODY = 4_500_000  # the same limit as Vercel, so every host behaves alike
 
 
 @asynccontextmanager

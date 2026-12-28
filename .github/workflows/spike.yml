@@ -1,0 +1,17 @@
+name: spike
+on: { push: { branches: [vercel] } }
+permissions: { contents: read }
+jobs:
+  v:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: { VITE_SUPABASE_URL: "https://x.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: k }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vercel
+      - if: always()
+        run: |
+          cat .vercel/output/config.json; cat .vercel/output/builds.json | head -80
+          find .vercel/output -maxdepth 6 -not -path '*/node_modules/*' | head -80
+          find .vercel/output -name '.vc-config.json' -exec sh -c 'echo {}; head -c 3000 {}' \;
+          du -shL .vercel/output/functions/* .vercel/output/services/* 2>/dev/null

@@ -5,6 +5,7 @@ import { useDepartments } from '../components/FilterBar';
 import { Dialog, Empty, Loaded, Photo, SeverityTag, StatusTag, useToast } from '../components/ui';
 import { api, ApiError } from '../services/api';
 import { coordinates, percent, place, severityLabel, statusLabel, when } from '../services/format';
+import { shrink } from '../services/photo';
 import { SEVERITIES, type ComplaintDetail, type HistoryItem, type Me, type Severity, type Status, type Verification } from '../types';
 
 const RoadMap = lazy(() => import('../maps/RoadMap'));
@@ -269,10 +270,10 @@ function Repair({ c, manager }: { c: ComplaintDetail; manager: boolean }) {
   const say = useToast();
   const refresh = () => client.invalidateQueries({ queryKey: ['complaints', c.id] });
   const upload = useMutation({
-    mutationFn: (file: File) => {
+    mutationFn: async (file: File) => {
       const form = new FormData();
       form.set('complaint_id', c.id);
-      form.set('image', file);
+      form.set('image', await shrink(file), 'repair.jpg');
       return api('/api/verification/upload', { method: 'POST', form });
     },
     onSuccess: () => {

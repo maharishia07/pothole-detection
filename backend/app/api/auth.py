@@ -28,10 +28,18 @@ class Register(Login):
     name: str = Field(min_length=1, max_length=120)
 
 
+def caller_address(request: Request) -> str:
+    # Behind Vercel the connection comes from its proxy, which writes this header itself; callers cannot set it.
+    # Anywhere else a caller could, so there it is ignored.
+    if get_settings().behind_vercel:
+        return request.headers.get("x-vercel-forwarded-for", "unknown")
+    return request.client.host if request.client else "unknown"
+
+
 def call_auth(path: str, request: Request, body: Login, extra: dict) -> dict:
     settings = get_settings()
     account = hashlib.sha256(body.email.lower().encode()).hexdigest()[:32]
-    check_rate(f"auth-ip:{request.client.host if request.client else 'unknown'}", settings.rate_auth_per_min)
+    check_rate(f"auth-ip:{caller_address(request)}", settings.rate_auth_per_min)
     check_rate(f"auth-account:{account}", settings.rate_auth_per_min)
     try:
         answer = httpx.post(f"{settings.supabase_url}/auth/v1/{path}", timeout=10,
