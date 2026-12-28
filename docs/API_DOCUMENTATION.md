@@ -37,8 +37,8 @@ Interactive documentation with every field: start the API and open `/docs` (swit
 
 ## Sending a report
 
-`multipart/form-data` with `report_id` (a new UUID), `images`, `latitude`, `longitude`, `gps_accuracy` (30 m or better) and
-`send_anyway`. One picture is enough, because a person chose to send it. The answer is like a frame's: `reported`, or
+`multipart/form-data` with `report_id` (a new UUID), `images`, `latitude`, `longitude`, `gps_accuracy` (30 m or better),
+`located_at` (when the position was measured, at most 14 days ago) and `send_anyway`. One picture is enough, because a person chose to send it. The answer is like a frame's: `reported`, or
 `no_pothole`, after which nothing is stored. Sending again with `send_anyway=true` makes a complaint marked doubtful.
 
 ## Sending a frame

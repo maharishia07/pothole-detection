@@ -1,4 +1,5 @@
 /** Pictures from a video, and where the person stands. */
+import type { Place } from './drafts';
 
 export const MAX_ACCURACY_M = 30; // the server refuses anything less exact
 const PICTURES = 6;
@@ -60,7 +61,7 @@ export async function videoPictures(file: File): Promise<Blob[]> {
 }
 
 /** Waits up to 20 seconds for a position that is exact enough. */
-export function whereAmI(): Promise<GeolocationCoordinates> {
+export function whereAmI(): Promise<Place> {
   return new Promise((done, fail) => {
     if (!navigator.geolocation) return fail(new Error('This browser cannot tell your location.'));
     let best = Infinity;
@@ -83,14 +84,15 @@ export function whereAmI(): Promise<GeolocationCoordinates> {
         best = Math.min(best, coords.accuracy);
         if (coords.accuracy > MAX_ACCURACY_M) return;
         stop();
-        done(coords);
+        const { latitude, longitude, accuracy } = coords; // copied, because a browser object cannot be stored
+        done({ latitude, longitude, accuracy, at: new Date().toISOString() });
       },
       (problem) => {
         if (problem.code !== problem.PERMISSION_DENIED) return; // it may still find one
         stop();
         fail(new Error('Allow this site to use your location, then try again.'));
       },
-      { enableHighAccuracy: true, maximumAge: 5_000 },
+      { enableHighAccuracy: true, maximumAge: 0 },
     );
   });
 }

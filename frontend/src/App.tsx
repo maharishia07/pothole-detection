@@ -43,7 +43,7 @@ function SignedIn({ userId }: { userId: string }) {
         user.role === 'monitoring_user' ? (
           <main>
             <Suspense fallback={<Empty>Loading…</Empty>}>
-              <Report staff={false} />
+              <Report userId={userId} staff={false} />
             </Suspense>
             <footer className="mx-auto max-w-lg p-4">
               <p className="mb-3 text-sm text-quiet">The dashboard is for authority staff. If you work for the municipality, ask your administrator for access.</p>
@@ -61,7 +61,7 @@ function SignedIn({ userId }: { userId: string }) {
                 <Route path="complaints" element={<Complaints />} />
                 <Route path="complaints/:id" element={<ComplaintPage me={user} />} />
                 <Route path="analytics" element={<Analytics />} />
-                <Route path="report" element={<Report staff />} />
+                <Route path="report" element={<Report userId={userId} staff />} />
                 {user.role === 'super_admin' && <Route path="admin" element={<Admin me={user} />} />}
                 <Route
                   path="*"

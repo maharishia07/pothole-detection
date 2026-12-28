@@ -101,7 +101,8 @@ def test_close_up_on_foot_is_reported(make_person, detector, second_look, author
 
 
 def send_report(person, place, count=1, **data):
-    fields = {"report_id": str(uuid4()), "latitude": place[0], "longitude": place[1], "gps_accuracy": 8, **data}
+    fields = {"report_id": str(uuid4()), "latitude": place[0], "longitude": place[1], "gps_accuracy": 8,
+              "located_at": datetime.now(UTC).isoformat(), **data}
     return person.post("/api/reports", data=fields, files=[("images", ("f.jpg", picture(), "image/jpeg")) for _ in range(count)])
 
 
@@ -127,12 +128,22 @@ def test_upload_the_models_do_not_recognise(drive, detector, make_person, author
     assert (c["doubt"], c["confidence"], c["severity"], c["status"]) == ("not recognised", 0, "medium", "pending")
 
 
+def test_report_sent_later_keeps_its_own_time_and_place(drive, make_person, authority):
+    taken = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+    sent = send_report(make_person(), (drive.lat, drive.lng), located_at=taken).json()
+    c = authority.get(f"/api/complaints/{sent['reports'][0]['complaint_id']}").json()
+    assert datetime.fromisoformat(c["first_detected_at"]) == datetime.fromisoformat(taken)
+    assert (c["latitude"], c["longitude"]) == pytest.approx((drive.lat, drive.lng))
+
+
 def test_bad_uploads_are_refused(drive, client, make_person):
     person, place = make_person(), (drive.lat, drive.lng)
     assert "30 m is needed" in send_report(person, place, gps_accuracy=80).json()["detail"]
     assert send_report(person, place, 7).status_code == 422
     assert send_report(person, (0, 0)).status_code == 422
     assert send_report(person, (95, 0)).status_code == 422
+    for days in (-1, 15):
+        assert send_report(person, place, located_at=(datetime.now(UTC) - timedelta(days=days)).isoformat()).status_code == 422
     assert client.post("/api/reports").status_code == 401
 
 

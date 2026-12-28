@@ -111,13 +111,14 @@ def process_frame(user: User, session_id: UUID, frame: Frame, detector: Detector
 
 
 def process_report(user: User, report_id: UUID, pictures: list[bytes], latitude: float, longitude: float, gps_accuracy: float,
-                   detector: Detector, second_look: SecondLook | None, send_anyway: bool) -> tuple[dict, list[str]]:
+                   located_at: datetime, detector: Detector, second_look: SecondLook | None, send_anyway: bool) -> tuple[dict, list[str]]:
     """Pictures a person sent on purpose, all of one place. That intent stands in for the second sighting.
 
     Nothing is stored unless a complaint comes out of it.
     """
-    s, now = get_settings(), datetime.now(UTC)
-    frame = Frame(report_id, now, latitude, longitude, gps_accuracy, now, b"")
+    s = get_settings()
+    frame = Frame(report_id, located_at, latitude, longitude, gps_accuracy, located_at, b"")
+    check_times(frame, s)
     if problem := location_problem(frame, s):
         raise HTTPException(422, problem)
     with db.transaction() as conn:
@@ -147,8 +148,8 @@ def process_report(user: User, report_id: UUID, pictures: list[bytes], latitude:
         # A second copy of the same upload waits here, then finds the first one's answer.
         created = db.row(conn, """insert into monitoring_sessions
                 (id, user_id, source_type, device_identifier, session_status, started_at, ended_at, frames_processed)
-            values (:id, :user, 'smartphone', 'website', 'ended', :now, :now, :pictures) on conflict (id) do nothing returning id""",
-                         id=report_id, user=user.id, now=now, pictures=len(pictures))
+            values (:id, :user, 'smartphone', 'website', 'ended', :at, :at, :pictures) on conflict (id) do nothing returning id""",
+                         id=report_id, user=user.id, at=located_at, pictures=len(pictures))
         if not created:
             if earlier := earlier_report(conn, user, report_id):
                 return earlier, []

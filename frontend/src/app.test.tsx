@@ -155,7 +155,7 @@ function phone(accuracy: number | null) {
 }
 const photo = (age = 0) => new File(['x'], 'road.jpg', { type: 'image/jpeg', lastModified: Date.now() - age });
 
-test('an unrecognised photo can still be sent, as the same report', async () => {
+test('the location is saved with the picture, and an unrecognised one can still be sent', async () => {
   phone(8);
   const sent: FormData[] = [];
   vi.stubGlobal('fetch', async (_url: URL, init: RequestInit) => {
@@ -164,23 +164,27 @@ test('an unrecognised photo can still be sent, as the same report', async () => 
     const reports = anyway ? [{ complaint_id: 'c1', complaint_number: 'PTH-2026-000009', severity: 'medium', is_new: true }] : [];
     return new Response(JSON.stringify({ status: anyway ? 'reported' : 'no_pothole', reports }));
   });
-  show(<Report staff />);
+  show(<Report userId="u" staff />);
   await userEvent.upload(screen.getByLabelText('Take a photo'), photo());
-  await userEvent.click(await screen.findByRole('button', { name: 'Send report' }));
+  await screen.findByText(/Location saved/);
+  await screen.findByText(/cannot keep reports/); // there is no storage in this test, and the page must say so
+  await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Send to staff anyway' }));
   await screen.findByText('PTH-2026-000009');
-  expect(sent[0]!.get('report_id')).toBe(sent[1]!.get('report_id'));
+  expect(screen.queryByLabelText('Report not sent yet')).toBeNull();
+  for (const field of ['report_id', 'located_at', 'latitude']) expect(sent[0]!.get(field)).toBe(sent[1]!.get(field));
   expect([sent[0]!.get('latitude'), sent[0]!.get('gps_accuracy')]).toEqual(['13', '8']);
 });
 
-test('an old photo needs a promise, and a refused location is explained', async () => {
+test('an old file needs a promise before it gets a location, and a refusal is explained', async () => {
   phone(null);
-  show(<Report staff={false} />);
+  show(<Report userId="u" staff={false} />);
   await userEvent.upload(screen.getByLabelText('Choose a file'), photo(3_600_000));
-  const send = (await screen.findByRole('button', { name: 'Send report' })) as HTMLButtonElement;
-  expect(send.disabled).toBe(true);
+  const save = (await screen.findByRole('button', { name: 'Save my location' })) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull();
   await userEvent.click(screen.getByRole('checkbox'));
-  await userEvent.click(send);
+  await userEvent.click(save);
   await screen.findByText(/Allow this site to use your location/);
 });
 
