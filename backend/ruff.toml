@@ -1,0 +1,8 @@
+# Not in a pyproject.toml: Vercel would read the dependencies from there and ignore requirements.txt
+line-length = 160
+target-version = "py312"
+[lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S608"] # SQL is assembled from fixed text only; every value is a bound parameter
+[lint.per-file-ignores]
+"tests/*" = ["S"]
