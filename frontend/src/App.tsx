@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, Navigate, Route, Routes } from 'react-router';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router';
 import { Empty, Loaded } from './components/ui';
 import Shell from './layouts/Shell';
 import Login from './pages/Login';
@@ -16,6 +16,7 @@ const Admin = lazy(() => import('./pages/Admin'));
 
 export default function App() {
   const client = useQueryClient();
+  const { pathname } = useLocation();
   const [userId, setUserId] = useState<string | null | undefined>(undefined); // undefined = not known yet
 
   useEffect(() => {
@@ -29,6 +30,7 @@ export default function App() {
 
   if (userId === undefined) return <Empty>Loading…</Empty>;
   if (userId === null) return <Login />;
+  if (pathname === '/signup') return <Navigate to="/" replace />; // or signing out would lead back to sign-up
   return <SignedIn userId={userId} />;
 }
 
@@ -55,7 +57,6 @@ function SignedIn({ userId }: { userId: string }) {
                 <Route path="complaints/:id" element={<ComplaintPage me={user} />} />
                 <Route path="analytics" element={<Analytics />} />
                 {user.role === 'super_admin' && <Route path="admin" element={<Admin me={user} />} />}
-                <Route path="signup" element={<Navigate to="/" replace />} />
                 <Route
                   path="*"
                   element={
