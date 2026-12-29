@@ -1,8 +1,8 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
-import { use, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { use, useCallback, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MarkedPhoto } from '../components/marked-photo';
@@ -49,13 +49,22 @@ function Recorder() {
   const [source, setSource] = useState<SourceType>('smartphone');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tooFew, setTooFew] = useState(false);
   const { width, height } = useWindowDimensions();
+  const { setReady } = m;
+  useFocusEffect(
+    useCallback(() => {
+      setReady(true);
+      return () => setReady(false);
+    }, [setReady]),
+  );
   const wide = width > height;
   const mode = MODES.find((x) => x.source === (m.recording ?? source))!;
 
   const toggle = async () => {
     setBusy(true);
     setError(null);
+    setTooFew(!!m.recording && m.taken < 2);
     try {
       await (m.recording ? m.stop() : m.start(source));
     } catch (e) {
@@ -73,7 +82,7 @@ function Recorder() {
         <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" animateShutter={false} onMountError={() => setError('The camera could not start. Close other camera apps.')} />
         <View style={styles.strip}>
           <Text style={styles.stripText} accessibilityLiveRegion="polite">
-            {m.recording ? (m.blocked ?? `Recording · GPS ±${Math.round(m.fix?.accuracy ?? 0)} m`) : 'Not recording'}
+            {`${m.recording ? (m.blocked ? 'Waiting' : 'Recording') : 'Not recording'} · ${m.fix ? `GPS ±${Math.round(m.fix.accuracy)} m` : 'finding GPS'}`}
           </Text>
           <Pressable accessibilityRole="button" accessibilityLabel="My reports" hitSlop={12} onPress={() => router.push('/reports')}>
             <Text style={[styles.stripText, { textDecorationLine: 'underline' }]}>My reports{m.rejected.length ? ` (${m.rejected.length})` : ''}</Text>
@@ -98,6 +107,12 @@ function Recorder() {
           <Count n={m.reported} name="Reports" />
           <Count n={m.waiting} name="To send" />
         </View>
+        {m.recording && m.blocked && (
+          <View accessibilityLiveRegion="polite">
+            <Body warn>{`No pictures now. ${m.blocked}`}</Body>
+          </View>
+        )}
+        {!m.recording && tooFew && <Body warn>That was too short: a pothole must be in two pictures. Keep recording until Pictures goes up.</Body>}
         {(error || m.problem) && <Body warn>{error ?? (m.waiting ? `${m.problem}. ${m.waiting} pictures are safe on this phone.` : m.problem)}</Body>}
         {!m.recording && (
           <>
